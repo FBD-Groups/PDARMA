@@ -62,7 +62,14 @@ data class ReceivingItemSearchPage(
 @Serializable
 data class ReceivingItemRowDto(
     val receivingItemId: Int? = null,
-    val trackingNumber: String? = null
+    val trackingNumber: String? = null,
+    // 以下为收货录入新加（设计 §9），码头查重只用上面两个字段，不受影响。
+    val carrier: String? = null,
+    val customerId: Long? = null,
+    val customerName: String? = null,
+    val rmaNumber: String? = null,
+    val status: String? = null,
+    val receivedDate: String? = null
 )
 
 @Serializable
@@ -76,14 +83,17 @@ data class VoidItemResponse(val receivingItemId: Int, val status: String)
 
 /**
  * GET /api/receiving-alerts/match / POST .../acknowledge 的返回体。服务端 camelCase
- * 序列化，`id` 是 Guid 字符串。字段按 PDA 用得上的精简（不需要 serialNumber/rmaNumber/email）。
+ * 序列化，`id` 是 Guid 字符串。字段按 PDA 用得上的精简（不需要 email）。
  */
 @Serializable
 data class ReceivingAlertDto(
     val id: String,
     val trackingNumber: String? = null,
     val instruction: String? = null,
-    val status: String? = null
+    val status: String? = null,
+    // 收货录入用来判断宽查询的结果是不是本件（设计 §6.7）。
+    val serialNumber: String? = null,
+    val rmaNumber: String? = null
 )
 
 @Serializable
