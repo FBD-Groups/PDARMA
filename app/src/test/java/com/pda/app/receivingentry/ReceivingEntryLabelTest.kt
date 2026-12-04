@@ -141,6 +141,22 @@ class ReceivingEntryLabelTest {
     }
 
     @Test
+    fun `manual FedEx long barcode is cleaned like dock scan`() = runTest {
+        h.entry.packagesResult = NetworkResult.Success(emptyList())
+        h.dock.batchResults += NetworkResult.Success(BatchInfo(50, "B-50"))
+        h.dock.createItemResults += NetworkResult.Success(77)
+        val long = "96" + "1".repeat(20) + "123456789012"
+        val vm = h.vm()
+        vm.startManual(" $long ")
+        advanceUntilIdle()
+
+        val req = h.dock.createItemRequests.single()
+        assertEquals("123456789012", req.trackingNumber)
+        assertEquals("FedEx", req.carrier)
+        assertEquals("123456789012", vm.uiState.value.label.tracking)
+    }
+
+    @Test
     fun `return order customer fills in when package and label have none`() = runTest {
         h.entry.packagesResult = NetworkResult.Success(listOf(pkgRow(customer = null)))
         h.entry.candidatesResult = NetworkResult.Success(listOf(roWithLine(customer = SEGWAY)))

@@ -17,6 +17,8 @@ import com.pda.app.data.session.PendingBatchCloser
 import com.pda.app.ui.dockreceiving.BarcodeDecoder
 import com.pda.app.ui.dockreceiving.ImageEncoder
 import com.pda.app.ui.dockreceiving.sanitizeTracking
+import com.pda.app.ui.dockreceiving.shortenFedExTracking
+import com.pda.app.ui.dockreceiving.wasFedExLongBarcode
 import com.pda.app.ui.receivingentry.logic.ChosenCustomer
 import com.pda.app.ui.receivingentry.logic.ConfirmedAlert
 import com.pda.app.ui.receivingentry.logic.CustomerSource
@@ -255,12 +257,14 @@ class ReceivingEntryViewModel @Inject constructor(
 
     /** 手动输入 Tracking（设计 §4 ①）：没有面单照片，source = Manual。清洗不出来（比如被当成内部码）就按原样去空白用。 */
     fun startManual(raw: String) {
+        // 和 DockReceivingViewModel.scanItem 同一套清洗，保证两边建出来的 Tracking / 承运商一致。
         val compact = raw.replace(WHITESPACE, "")
-        val tracking = sanitizeTracking(compact).ifBlank { compact }
+        val tracking = shortenFedExTracking(sanitizeTracking(compact).ifBlank { compact })
         if (tracking.isEmpty()) return
+        val carrier = if (wasFedExLongBarcode(compact)) "FedEx" else ""
         resetForNewPackage()
-        _uiState.update { it.copy(label = LabelState(tracking = tracking, source = "Manual")) }
-        startPackage(LabelInput(tracking, carrier = "", customer = null, source = "Manual", labelPhoto = null, labelPhotoName = ""))
+        _uiState.update { it.copy(label = LabelState(tracking = tracking, carrier = carrier, source = "Manual")) }
+        startPackage(LabelInput(tracking, carrier = carrier, customer = null, source = "Manual", labelPhoto = null, labelPhotoName = ""))
     }
 
     private fun startPackage(input: LabelInput) {
