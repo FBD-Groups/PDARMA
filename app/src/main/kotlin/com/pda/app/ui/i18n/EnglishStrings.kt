@@ -204,7 +204,6 @@ object EnglishStrings : AppStrings {
     override val rcv_customersLoadFailed = "Could not load customers"
     override val rcv_retakeLabelTitle = "Retake the label?"
     override val rcv_retakeLabelBody = "Photos taken for this unit will be discarded."
-    override val home_myStats = "My Receiving"
     override val home_todayMine = "My receiving today"
     override val stats_title = "My Receiving"
     override val stats_today = "Today"

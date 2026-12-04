@@ -203,7 +203,6 @@ object ChineseStrings : AppStrings {
     override val rcv_customersLoadFailed = "客户列表加载失败"
     override val rcv_retakeLabelTitle = "重拍面单？"
     override val rcv_retakeLabelBody = "这一件已拍的照片会丢掉，回到拍面单。"
-    override val home_myStats = "我的收货"
     override val home_todayMine = "今日我的收货"
     override val stats_title = "我的收货"
     override val stats_today = "今日"

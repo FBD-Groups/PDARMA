@@ -14,10 +14,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Assessment
-import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.MoveToInbox
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.Card
@@ -199,7 +199,7 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // 功能磁贴：第一行收货（码头收货 / 收货录入），第二行报表（收货报表 / 预留给「我的收货」）
+            // 今日卡片（点进「我的收货」）；功能磁贴：第一行收货（码头收货 / 收货录入），第二行收货报表
             val goWith: ((Int) -> Unit) -> Unit = { navigate ->
                 val wh = uiState.selectedWarehouse
                 if (wh == null) {
@@ -242,12 +242,8 @@ fun HomeScreen(
                     enabled = uiState.selectedWarehouse != null,
                     modifier = Modifier.weight(1f)
                 ) { goWith(onNavigateToReceiveReport) }
-                ActionTile(
-                    label = strings.home_myStats,
-                    icon = Icons.Default.BarChart,
-                    enabled = uiState.selectedWarehouse != null,
-                    modifier = Modifier.weight(1f)
-                ) { goWith(onNavigateToMyStats) }
+                // 「我的收货」不单独做磁贴：点上面的今日卡片进入
+                Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -291,7 +287,20 @@ private fun TodayCard(today: TodayStats, enabled: Boolean, onClick: () -> Unit) 
         shape = RoundedCornerShape(14.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(strings.home_todayMine, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    strings.home_todayMine,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                // 卡片整体可点，进入「我的收货」
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Spacer(modifier = Modifier.height(8.dp))
             when (today) {
                 TodayStats.Loading -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)

@@ -217,7 +217,6 @@ interface AppStrings {
     val rcv_retakeLabelTitle: String
     val rcv_retakeLabelBody: String
     // ── My Receiving ──────────────────────────────────────────────────────────
-    val home_myStats: String
     val home_todayMine: String
     val stats_title: String
     val stats_today: String
