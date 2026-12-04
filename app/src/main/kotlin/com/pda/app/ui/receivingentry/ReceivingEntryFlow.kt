@@ -91,6 +91,7 @@ fun ReceivingEntryFlow(onExit: () -> Unit, viewModel: ReceivingEntryViewModel = 
                     onPhoto = viewModel::onPhotoCaptured,
                     onCategory = viewModel::setCategory,
                     onDeletePhoto = viewModel::deletePhoto,
+                    onRotatePhoto = viewModel::rotatePhoto,
                     onRetryUpload = viewModel::retryUpload,
                     onRetakeLabel = { nav.popBackStack("label", inclusive = false) },
                     onRetryPackage = viewModel::retryPackage,
@@ -100,7 +101,8 @@ fun ReceivingEntryFlow(onExit: () -> Unit, viewModel: ReceivingEntryViewModel = 
             composable("confirm") {
                 ConfirmScreen(
                     state = state,
-                    onBack = { nav.popBackStack() },
+                    // 顶栏返回和「继续拍照」都回 ②（③ 只能从 ② 进来，返回栈是 label → product → confirm）。
+                    onBack = { nav.popBackStack("product", inclusive = false) },
                     onRetake = { nav.popBackStack("product", inclusive = false) },
                     onPick = { tab ->
                         viewModel.openPick(tab)
@@ -109,6 +111,8 @@ fun ReceivingEntryFlow(onExit: () -> Unit, viewModel: ReceivingEntryViewModel = 
                     onCondition = viewModel::selectCondition,
                     onAccessory = viewModel::answerAccessory,
                     onRetryUpload = viewModel::retryUpload,
+                    onRotatePhoto = viewModel::rotatePhoto,
+                    onDeletePhoto = viewModel::deletePhoto,
                     onSave = viewModel::save
                 )
             }

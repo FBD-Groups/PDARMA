@@ -498,19 +498,54 @@ class ReceivingEntryViewModel @Inject constructor(
         if (photo.category == PhotoCategory.Product) recognize(photo)
     }
 
+    /** 上传 [photo] 这一版的文件；结果回来时照片已经换了版本（重传 / 旋转过）就丢掉。 */
     private fun upload(photo: UnitPhoto) = launchForUnit("upload") {
         val url = attempt("upload") {
             val bytes = encoder.prepareForUpload(photo.file)
             (entryRepo.uploadUnitPhoto(bytes, photo.file.name).awaitResult() as? NetworkResult.Success)?.data
         }
-        updatePhoto(photo.id) { it.copy(upload = if (url != null) UploadState.Uploaded(url) else UploadState.Failed) }
+        val current = _uiState.value.photos.firstOrNull { it.id == photo.id }
+        if (current != null && current.revision != photo.revision) Log.i(TAG, "upload: stale result for photo ${photo.id} dropped")
+        updatePhoto(photo.id) { it.withUploadResult(photo.revision, url) }
     }
 
-    /** 点失败的缩略图重传。 */
+    /** 点失败的照片重传。 */
     fun retryUpload(id: Long) {
-        val photo = _uiState.value.photos.firstOrNull { it.id == id && it.upload is UploadState.Failed } ?: return
-        updatePhoto(id) { it.copy(upload = UploadState.Uploading) }
-        upload(photo)
+        if (_uiState.value.photos.none { it.id == id && it.upload is UploadState.Failed }) return
+        updatePhoto(id) { it.copy(upload = UploadState.Uploading, revision = it.revision + 1) }
+        _uiState.value.photos.firstOrNull { it.id == id }?.let(::upload)
+    }
+
+    /**
+     * 查看器里的「旋转」：顺时针转 90° 存成新文件、删掉旧文件，再按同一条路重新上传，保存时用新 URL。
+     * 识别结果不重跑：条码和 AI 读到的东西和方向无关。上传中 / 识别中 / 保存中不转（[UnitPhoto.canRotate]）。
+     */
+    fun rotatePhoto(id: Long) {
+        val s = _uiState.value
+        if (s.savePhase != SavePhase.Idle) return
+        val photo = s.photos.firstOrNull { it.id == id }?.takeIf { it.canRotate } ?: return
+        val previous = photo.upload
+        val rev = photo.revision + 1
+        // 先标成上传中：转的这段时间里不能再转、不能重传，保存也会等它。
+        updatePhoto(id) { it.copy(upload = UploadState.Uploading, revision = rev) }
+        launchForUnit("rotate") {
+            val rotated = attempt("rotate90") { encoder.rotate90(photo.file) }
+            val current = _uiState.value.photos.firstOrNull { it.id == id }
+            if (current == null || current.revision != rev) {
+                // 转的时候照片被删了：新文件没人用。
+                Log.i(TAG, "rotate: photo $id gone, result dropped")
+                rotated?.delete()
+                return@launchForUnit
+            }
+            if (rotated == null) {
+                updatePhoto(id) { it.copy(upload = previous) }
+                message(EntryMessage.RotateFailed)
+                return@launchForUnit
+            }
+            updatePhoto(id) { it.copy(file = rotated) }
+            if (rotated != photo.file) photo.file.delete()
+            _uiState.value.photos.firstOrNull { it.id == id }?.let(::upload)
+        }
     }
 
     private fun recognize(photo: UnitPhoto) = launchForUnit("recognize") {
@@ -528,6 +563,8 @@ class ReceivingEntryViewModel @Inject constructor(
 
     /** 删照片：它的识别结果一起没了，条码重新合并、产品重新查。 */
     fun deletePhoto(id: Long) {
+        // 保存在途时照片列表不能变（③ 的查看器里删除按钮也是禁用的）。
+        if (_uiState.value.savePhase != SavePhase.Idle) return
         val photo = _uiState.value.photos.firstOrNull { it.id == id } ?: return
         _uiState.update { s -> s.copy(photos = s.photos.filterNot { it.id == id }) }
         photo.file.delete()

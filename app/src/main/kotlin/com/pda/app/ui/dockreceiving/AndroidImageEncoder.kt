@@ -35,6 +35,34 @@ class AndroidImageEncoder @Inject constructor() : ImageEncoder {
         CompressedImage(bytes = bytes, base64 = Base64.getEncoder().encodeToString(bytes))
     }
 
+    override suspend fun rotate90(file: File): File = withContext(Dispatchers.IO) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = calculateInSampleSize(bounds.outWidth.coerceAtLeast(1), bounds.outHeight.coerceAtLeast(1), UPLOAD_SOFT_MAX_EDGE)
+        }
+        val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
+            ?: throw IllegalStateException("cannot decode photo ${file.name}")
+        val oriented = applyExifOrientation(decoded, file.absolutePath)
+        val turned = Bitmap.createBitmap(oriented, 0, 0, oriented.width, oriented.height, Matrix().apply { postRotate(90f) }, true)
+        if (turned !== oriented) oriented.recycle()
+        val (targetW, targetH) = scaledSize(turned.width, turned.height, UPLOAD_SOFT_MAX_EDGE)
+        val scaled = if (targetW != turned.width || targetH != turned.height) {
+            Bitmap.createScaledBitmap(turned, targetW, targetH, true)
+        } else turned
+        val out = File.createTempFile("rotated", ".jpg", file.parentFile)
+        try {
+            out.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, UPLOAD_JPEG_QUALITY, it) }
+        } catch (e: Exception) {
+            out.delete()
+            throw e
+        } finally {
+            if (scaled !== turned) scaled.recycle()
+            turned.recycle()
+        }
+        out
+    }
+
     private fun encodeFullFrame(
         file: File,
         softMaxEdge: Int,
@@ -76,39 +104,39 @@ class AndroidImageEncoder @Inject constructor() : ImageEncoder {
         return bytes
     }
 
-    /**
-     * 按文件的 EXIF 方向把 [bitmap] 转正。返回转正后的新 bitmap（并回收原 [bitmap]），
-     * 若无需旋转/读取失败则原样返回。
-     */
-    private fun applyExifOrientation(bitmap: Bitmap, path: String): Bitmap {
-        val orientation = runCatching {
-            ExifInterface(path).getAttributeInt(
-                ExifInterface.TAG_ORIENTATION,
-                ExifInterface.ORIENTATION_NORMAL
-            )
-        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-
-        val matrix = Matrix()
-        when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-            ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
-            ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
-            else -> return bitmap
-        }
-        val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-        if (rotated !== bitmap) bitmap.recycle()
-        return rotated
-    }
-
     companion object {
         private const val MAX_UPLOAD_BYTES = 3 * 1024 * 1024
         private const val UPLOAD_SOFT_MAX_EDGE = 2560
         private const val UPLOAD_JPEG_QUALITY = 95
     }
+}
+
+/**
+ * 按文件的 EXIF 方向把 [bitmap] 转正。返回转正后的新 bitmap（并回收原 [bitmap]），
+ * 若无需旋转/读取失败则原样返回。
+ */
+internal fun applyExifOrientation(bitmap: Bitmap, path: String): Bitmap {
+    val orientation = runCatching {
+        ExifInterface(path).getAttributeInt(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.ORIENTATION_NORMAL
+        )
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+    val matrix = Matrix()
+    when (orientation) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+        ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+        ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+        ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
+        ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
+        else -> return bitmap
+    }
+    val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    if (rotated !== bitmap) bitmap.recycle()
+    return rotated
 }
 
 @Module

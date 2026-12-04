@@ -79,7 +79,8 @@ class AppStringsParityTest {
     @Test
     fun `receiving entry parameterized strings interpolate in every language`() {
         impls.forEach { (name, s) ->
-            assertTrue("$name photoCounter", s.rcv_photoCounter(3, 10).contains("3") && s.rcv_photoCounter(3, 10).contains("10"))
+            val counter = s.rcv_viewerCounter(2, 5, s.rcv_categoryProduct)
+            assertTrue("$name viewerCounter", counter.contains("2") && counter.contains("5") && counter.contains(s.rcv_categoryProduct))
             assertTrue("$name photoSummary", s.rcv_photoSummary(5, 3, 2, 10).contains("5"))
             assertTrue("$name goConfirm", s.rcv_goConfirm(4).contains("4"))
             assertTrue("$name packageExisting", s.rcv_packageExisting("12-01", 2).contains("12-01"))

@@ -31,6 +31,7 @@ fun EntryMessage.text(s: AppStrings): String = when (this) {
     EntryMessage.FixedCustomerLocked -> s.rcv_fixedCustomerLocked
     EntryMessage.FixedCheckFailed -> s.rcv_fixedCheckFailed
     EntryMessage.FixedCustomerChangeBlocked -> s.rcv_fixedCustomerChangeBlocked
+    EntryMessage.RotateFailed -> s.rcv_rotateFailed
     is EntryMessage.Text -> value
 }
 
@@ -39,8 +40,6 @@ fun SaveBlocker.text(s: AppStrings, fixedCustomer: Boolean = false): String = wh
     SaveBlocker.NoPackage -> s.rcv_blockNoPackage
     SaveBlocker.MissingCustomer -> if (fixedCustomer) s.rcv_fixedWaitingPackage else s.rcv_blockCustomerProduct
     SaveBlocker.MissingProduct -> if (fixedCustomer) s.rcv_blockProduct else s.rcv_blockCustomerProduct
-    SaveBlocker.MissingCode -> s.rcv_blockMissingCode
-    SaveBlocker.CodesClearedNoSerial -> s.rcv_blockCodesCleared
     SaveBlocker.AccessoriesIncomplete -> s.rcv_blockAccessories
     SaveBlocker.PhotoUploadFailed -> s.rcv_blockPhotoUpload
 }

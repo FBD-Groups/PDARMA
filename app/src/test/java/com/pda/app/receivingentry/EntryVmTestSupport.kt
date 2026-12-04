@@ -61,8 +61,22 @@ fun upcCode(v: String = UPC) = ScannedBarcode(v, BarcodeKind.UPC_A)
 fun snCode(v: String) = ScannedBarcode(v, BarcodeKind.CODE_128)
 
 class FakeEncoder : ImageEncoder {
+    /** 每次 rotate90 的输入文件。 */
+    val rotated = mutableListOf<File>()
+    /** rotate90 写出的新文件。 */
+    val rotatedOutputs = mutableListOf<File>()
+    /** 不为 null 时，rotate90 会挂起到它 complete。 */
+    var rotateGate: CompletableDeferred<Unit>? = null
+    /** 为 true 时 rotate90 抛异常（模拟读不了图）。 */
+    var rotateFails = false
     override suspend fun prepareForUpload(file: File): ByteArray = byteArrayOf(1, 2)
     override suspend fun compress(file: File): CompressedImage = CompressedImage(byteArrayOf(1), "b64")
+    override suspend fun rotate90(file: File): File {
+        rotated += file
+        rotateGate?.await()
+        if (rotateFails) throw IllegalStateException("cannot decode")
+        return File.createTempFile("rotated", ".jpg").apply { writeBytes(byteArrayOf(2)); deleteOnExit() }.also { rotatedOutputs += it }
+    }
 }
 
 class FakeTrackingDecoder : BarcodeDecoder {

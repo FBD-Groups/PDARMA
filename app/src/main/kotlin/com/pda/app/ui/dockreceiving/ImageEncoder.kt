@@ -21,4 +21,10 @@ interface ImageEncoder {
 
     /** AI 解析用：降采样 → 缩放至最长边 MAX_EDGE → JPEG → bytes + base64。 */
     suspend fun compress(file: File): CompressedImage
+
+    /**
+     * 顺时针转 90° 写成一个**新**文件（新文件名，界面按文件缓存的图会刷新），原文件不动、由调用方删。
+     * 先按 EXIF 转正、降采样到不超过上传用的尺寸，新文件不带方向标记。
+     */
+    suspend fun rotate90(file: File): File
 }

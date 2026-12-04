@@ -122,9 +122,7 @@ interface AppStrings {
     val rcv_categoryProduct: String
     val rcv_categoryBox: String
     val rcv_gallery: String
-    val rcv_deletePhoto: String      // contentDescription
     val rcv_retryUpload: String      // contentDescription
-    fun rcv_photoCounter(n: Int, max: Int): String
     fun rcv_photoSummary(total: Int, product: Int, box: Int, max: Int): String
     fun rcv_goConfirm(n: Int): String
     val rcv_discardTitle: String
@@ -149,7 +147,6 @@ interface AppStrings {
     val rcv_customerMissing: String
     val rcv_alertBanner: String
     val rcv_photos: String
-    val rcv_retake: String
     val rcv_recognized: String
     val rcv_fieldTracking: String
     val rcv_fieldPackage: String
@@ -177,8 +174,6 @@ interface AppStrings {
     val rcv_blockCustomerProduct: String
     /** 固定客户时客户不用选，只提示产品。 */
     val rcv_blockProduct: String
-    val rcv_blockMissingCode: String
-    val rcv_blockCodesCleared: String
     val rcv_blockAccessories: String
     val rcv_blockPhotoUpload: String
     val rcv_pickTitle: String
@@ -283,4 +278,25 @@ interface AppStrings {
     val rcv_fixedCustomerChangeBlocked: String
     /** 固定客户下还没定客户（包裹查询中 / 等员工确认）时 ② ③ 的中性提示，不叫员工去选客户。 */
     val rcv_fixedWaitingPackage: String
+
+    // ── 产品收货：照片查看器 / 大字体 ──
+    /** 查看器顶栏「2 / 5 · 产品」。 */
+    fun rcv_viewerCounter(index: Int, total: Int, category: String): String
+    val rcv_viewerClose: String       // contentDescription
+    /** 查看器里还没有照片时的空状态。 */
+    val rcv_viewerEmpty: String
+    val rcv_rotate: String
+    val rcv_delete: String
+    val rcv_deletePhotoTitle: String
+    val rcv_deletePhotoBody: String
+    val rcv_addFromGallery: String
+    val rcv_uploading: String
+    val rcv_uploadFailedTapRetry: String
+    val rcv_rotateFailed: String
+    /** ③ 固定区的「继续拍照」，回到 ②。 */
+    val rcv_continueShooting: String
+    /** ② 状态面板还没有结果时的中性占位。 */
+    val rcv_statusPending: String
+    /** ② 状态面板产品行：还没拍产品照。 */
+    val rcv_statusWaitingPhoto: String
 }

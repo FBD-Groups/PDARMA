@@ -8,7 +8,6 @@ import com.pda.app.ui.receivingentry.CustomerLock
 import com.pda.app.ui.receivingentry.NextAction
 import com.pda.app.ui.receivingentry.PickTab
 import com.pda.app.ui.receivingentry.logic.CustomerSource
-import com.pda.app.ui.receivingentry.logic.SaveBlocker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -95,8 +94,49 @@ class ReceivingEntryPickTest {
         val s = vm.uiState.value
         assertTrue(s.product.codesCleared)
         assertNull(s.upc)
-        assertEquals(listOf(SaveBlocker.CodesClearedNoSerial), s.blockers)
+        // 选了产品就带 sku + productId，后端按 SKU 能对上：条码清掉、又没有 SN 也能保存。
+        assertTrue(s.blockers.isEmpty())
         assertEquals(listOf(12L), h.entry.accessoryQueries)
+    }
+
+    @Test
+    fun `picked product with cleared codes and no SN saves with sku and productId only`() = runTest {
+        h.entry.matchResult = NetworkResult.Success(emptyList())
+        h.entry.optionsResult = NetworkResult.Success(listOf(A1, B2))
+        h.entry.packageDetails += detail()
+        h.entry.saveResults += SaveResponse.Created
+        val vm = readyVm(h)
+        shoot(h, vm, upcCode())
+        vm.openPick(PickTab.Product)
+        advanceUntilIdle()
+        vm.pickProduct(B2)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.blockers.isEmpty())
+
+        vm.save(NextAction.NextUnit)
+        advanceUntilIdle()
+        val req = h.entry.saveRequests.single().unit
+        assertEquals("B2", req.sku)
+        assertEquals(12L, req.productId)
+        assertNull(req.upc)
+        assertNull(req.ean)
+        assertNull(req.serialNumber)
+        assertEquals(1, vm.uiState.value.savedOnPackage)
+    }
+
+    @Test
+    fun `picked product without any recognized code has no code blocker`() = runTest {
+        h.entry.optionsResult = NetworkResult.Success(listOf(A1, B2))
+        val vm = readyVm(h)
+        shoot(h, vm)   // 照片上什么码都没有
+        vm.openPick(PickTab.Product)
+        advanceUntilIdle()
+        vm.pickProduct(A1)
+        advanceUntilIdle()
+        val s = vm.uiState.value
+        assertNull(s.serial)
+        assertNull(s.upc)
+        assertTrue(s.blockers.isEmpty())
     }
 
     @Test

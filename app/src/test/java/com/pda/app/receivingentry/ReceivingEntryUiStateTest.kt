@@ -23,7 +23,9 @@ import com.pda.app.ui.receivingentry.logic.SaveBlocker
 import com.pda.app.ui.receivingentry.logic.ScannedBarcode
 import com.pda.app.ui.receivingentry.toDraft
 import com.pda.app.ui.receivingentry.withCustomer
+import com.pda.app.ui.receivingentry.withUploadResult
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -60,14 +62,14 @@ class ReceivingEntryUiStateTest {
     fun `codes cleared by manual pick hide upc and ean`() {
         val s = ready().copy(photos = listOf(photo(1, upc = "012345678905")), product = ProductState(selected = a1, pickedManually = true, codesCleared = true))
         assertNull(s.upc)
-        assertEquals(listOf(SaveBlocker.CodesClearedNoSerial), s.blockers)
+        assertTrue(s.blockers.isEmpty())
     }
 
     @Test
     fun `blockers list everything missing`() {
         val s = ReceivingEntryUiState(photos = listOf(photo(1, upload = UploadState.Failed)))
         assertEquals(
-            listOf(SaveBlocker.NoPackage, SaveBlocker.MissingCustomer, SaveBlocker.MissingProduct, SaveBlocker.MissingCode, SaveBlocker.PhotoUploadFailed),
+            listOf(SaveBlocker.NoPackage, SaveBlocker.MissingCustomer, SaveBlocker.MissingProduct, SaveBlocker.PhotoUploadFailed),
             s.blockers
         )
     }
@@ -110,6 +112,22 @@ class ReceivingEntryUiStateTest {
         assertEquals("d1", d.returnOrderDetailId)
         assertTrue(d.customerChangedByOperator)
         assertNull(ReceivingEntryUiState().toDraft())
+    }
+
+    @Test
+    fun `a stale upload result from an older revision is ignored`() {
+        val p = photo(1, upload = UploadState.Uploading).copy(revision = 2)
+        assertEquals(p, p.withUploadResult(1, "/old.jpg"))
+        assertEquals(UploadState.Uploaded("/new.jpg"), p.withUploadResult(2, "/new.jpg").upload)
+        assertEquals(UploadState.Failed, p.withUploadResult(2, null).upload)
+    }
+
+    @Test
+    fun `a photo can rotate only when it is neither uploading nor being recognized`() {
+        assertTrue(photo(1).canRotate)
+        assertTrue(photo(1, upload = UploadState.Failed).canRotate)
+        assertFalse(photo(1, upload = UploadState.Uploading).canRotate)
+        assertFalse(photo(1).copy(recognizing = true).canRotate)
     }
 
     @Test

@@ -16,20 +16,30 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.pda.app.ui.components.PdaTopBar
 import com.pda.app.ui.i18n.AppLanguage
@@ -47,6 +57,8 @@ fun ConfirmScreen(
     onCondition: (String) -> Unit,
     onAccessory: (String, Boolean) -> Unit,
     onRetryUpload: (Long) -> Unit,
+    onRotatePhoto: (Long) -> Unit,
+    onDeletePhoto: (Long) -> Unit,
     onSave: (NextAction) -> Unit
 ) {
     val s = LocalAppStrings.current
@@ -54,6 +66,8 @@ fun ConfirmScreen(
     // 保存 / 核对在途时不能离开 ③：结果回来要落在这一件上（返回、补拍、补选都先挡住）。
     val busy = state.savePhase != SavePhase.Idle
     BackHandler(enabled = busy) {}
+    // 点缩略图打开的照片查看器（和 ② 的「相册」是同一个）；null = 关着。
+    var viewerPhoto by rememberSaveable { mutableStateOf<Long?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         PdaTopBar(title = s.rcv_title, onBack = if (busy) null else onBack, trailing = fixedCustomerTrailing(state.fixedCustomer))
@@ -64,15 +78,12 @@ fun ConfirmScreen(
         ) {
             state.alertPreview?.let { AlertBanner(it) }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    s.rcv_photoSummary(state.photos.size, state.productPhotos, state.boxPhotos, ReceivingEntryViewModel.MAX_PHOTOS),
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = onRetake, enabled = !busy) { Text(s.rcv_retake) }
-            }
-            PhotoStrip(state.photos, onDelete = null, onRetry = onRetryUpload, contentPadding = PaddingValues(0.dp))
+            // 回 ② 补拍的入口在底部固定区（「继续拍照」），不会随内容滚走。
+            Text(
+                s.rcv_photoSummary(state.photos.size, state.productPhotos, state.boxPhotos, ReceivingEntryViewModel.MAX_PHOTOS),
+                style = MaterialTheme.typography.labelLarge
+            )
+            PhotoStrip(state.photos, onOpen = { viewerPhoto = it }, contentPadding = PaddingValues(0.dp))
 
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -151,14 +162,52 @@ fun ConfirmScreen(
             SavePhase.Saving, SavePhase.Verifying -> s.rcv_saving
         }
         val canSave = state.blockers.isEmpty() && busyText == null
-        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = { onSave(NextAction.NextPackage) }, enabled = canSave, modifier = Modifier.weight(1f).height(52.dp)) {
-                Text(s.rcv_saveNextPackage)
+        // 固定区：不随内容滚动。「继续拍照」永远看得见（③ 不会走进死胡同）；大字体时两个保存按钮上下排，字不被截断。
+        val stacked = LocalDensity.current.fontScale > 1.15f
+        val buttonPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = onRetake,
+                enabled = !busy,
+                contentPadding = buttonPadding,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Icon(Icons.Default.PhotoCamera, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text(s.rcv_continueShooting, maxLines = 2, textAlign = TextAlign.Center)
             }
-            Button(onClick = { onSave(NextAction.NextUnit) }, enabled = canSave, modifier = Modifier.weight(1f).height(52.dp)) {
-                Text(busyText ?: s.rcv_saveNextUnit)
+            val saveNextPackage: @Composable (Modifier) -> Unit = { m ->
+                OutlinedButton(onClick = { onSave(NextAction.NextPackage) }, enabled = canSave, contentPadding = buttonPadding, modifier = m.heightIn(min = 52.dp)) {
+                    Text(s.rcv_saveNextPackage, maxLines = 2, textAlign = TextAlign.Center)
+                }
+            }
+            val saveNextUnit: @Composable (Modifier) -> Unit = { m ->
+                Button(onClick = { onSave(NextAction.NextUnit) }, enabled = canSave, contentPadding = buttonPadding, modifier = m.heightIn(min = 52.dp)) {
+                    Text(busyText ?: s.rcv_saveNextUnit, maxLines = 2, textAlign = TextAlign.Center)
+                }
+            }
+            if (stacked) {
+                saveNextPackage(Modifier.fillMaxWidth())
+                saveNextUnit(Modifier.fillMaxWidth())
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    saveNextPackage(Modifier.weight(1f))
+                    saveNextUnit(Modifier.weight(1f))
+                }
             }
         }
+    }
+
+    viewerPhoto?.let { start ->
+        PhotoViewer(
+            photos = state.photos,
+            startPhotoId = start,
+            actionsEnabled = !busy,
+            onRotate = onRotatePhoto,
+            onDelete = onDeletePhoto,
+            onRetry = onRetryUpload,
+            onDismiss = { viewerPhoto = null }
+        )
     }
 }
 
@@ -179,7 +228,15 @@ private fun FieldRow(
         base.border(1.dp, MaterialTheme.colorScheme.error, RoundedCornerShape(8.dp)).clickable(enabled = actionEnabled, onClick = onAction)
     } else base
     Row(decorated.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(88.dp))
+        // 标签不折行（「Tracking」不会断成「Trackin / g」）：大字体时宽度跟着字变，最少 88dp。
+        Text(
+            label,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            softWrap = false,
+            maxLines = 1,
+            modifier = Modifier.widthIn(min = 88.dp).padding(end = 8.dp)
+        )
         Text(
             value ?: if (missing) s.rcv_needPick else "—",
             color = if (missing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,

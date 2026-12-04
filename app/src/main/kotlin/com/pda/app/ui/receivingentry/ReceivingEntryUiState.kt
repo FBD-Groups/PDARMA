@@ -43,8 +43,21 @@ data class UnitPhoto(
     val upload: UploadState = UploadState.Uploading,
     /** 产品类照片的识别结果；识别完成前为 null。外箱类不做产品识别，永远 null（设计 §6.2 第 4 点）。 */
     val recognition: PhotoRecognition? = null,
-    val recognizing: Boolean = category == PhotoCategory.Product
-)
+    val recognizing: Boolean = category == PhotoCategory.Product,
+    /**
+     * 每发起一次上传（重传、旋转后重传）+1。上传结果只落在发起它的那一版上，
+     * 旧请求晚回来的结果不能盖掉新的（见 [withUploadResult]）。
+     */
+    val revision: Int = 0
+) {
+    /** 上传中不能转（转完要重传，结果会互相覆盖）；识别中也不转，识别还在读这个文件。 */
+    val canRotate: Boolean get() = upload !is UploadState.Uploading && !recognizing
+}
+
+/** 把 [revision] 那一版的上传结果落到照片上；照片已经换过版本时原样返回（丢掉过期结果）。 */
+fun UnitPhoto.withUploadResult(revision: Int, url: String?): UnitPhoto =
+    if (this.revision != revision) this
+    else copy(upload = if (url != null) UploadState.Uploaded(url) else UploadState.Failed)
 
 data class LabelState(
     val recognizing: Boolean = false,
@@ -153,6 +166,8 @@ sealed interface EntryMessage {
     data object FixedCheckFailed : EntryMessage
     /** 固定客户下保存时发现包裹刚有人收了单件、客户改不了：这件没保存，已退回 ①。 */
     data object FixedCustomerChangeBlocked : EntryMessage
+    /** 查看器里旋转照片失败（读不了 / 写不了图），照片保持原样。 */
+    data object RotateFailed : EntryMessage
     /** 只放后端错误体里的原文（后端本身是中文的提示，或者没法归类的 400 / 409）；兜底 / 异常文字不能放这里。 */
     data class Text(val value: String) : EntryMessage
 }
@@ -214,10 +229,6 @@ data class ReceivingEntryUiState(
                 hasPackage = packageRow != null,
                 customerId = customer?.customer?.id,
                 productId = product.selected?.productId,
-                serial = serial,
-                upc = upc,
-                ean = ean,
-                codesClearedByPick = product.codesCleared,
                 accessoriesRequired = product.accessories?.confirmRequired == true,
                 accessoryIds = product.accessories?.accessories.orEmpty().map { it.id },
                 accessoryAnswers = accessoryAnswers,

@@ -1,6 +1,5 @@
 package com.pda.app.ui.receivingentry
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
@@ -37,14 +35,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -55,9 +49,6 @@ import com.pda.app.data.api.model.ReceivingAlertInfo
 import com.pda.app.ui.i18n.LocalAppStrings
 import com.pda.app.ui.receivingentry.logic.AlertPrompt
 import com.pda.app.ui.receivingentry.logic.AlertRole
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * 固定客户标签：放在顶栏右侧，锁形图标 + 客户名，只显示、不能点（设置页设计 §3.1）。
@@ -125,36 +116,20 @@ fun StepBar(current: Int) {
     }
 }
 
-/** 缩略图：按目标尺寸降采样解码，避免把 12MP 原图读进内存。 */
-@Composable
-fun rememberThumbnail(file: File, targetPx: Int = 192): ImageBitmap? {
-    val bmp by produceState<ImageBitmap?>(initialValue = null, file) {
-        value = withContext(Dispatchers.IO) { decodeThumbnail(file, targetPx) }
-    }
-    return bmp
-}
+/** 缩略图解码尺寸（最长边像素），按 EXIF 转正，和查看器共用缓存（[rememberPhotoBitmap]）。 */
+private const val THUMB_EDGE_PX = 256
 
-private fun decodeThumbnail(file: File, target: Int): ImageBitmap? = try {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, bounds)
-    var sample = 1
-    while (bounds.outWidth / (sample * 2) >= target && bounds.outHeight / (sample * 2) >= target) sample *= 2
-    BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
-} catch (e: Exception) {
-    null
-}
-
-/** 一张照片：上传中转圈，失败显示重试图标（点整张图重传），[onDelete] 非空时右上角可删。 */
+/** 一张照片：上传中转圈，失败显示重试图标；点它打开查看器（在查看器里重传 / 旋转 / 删除）。 */
 @Composable
-fun PhotoThumb(photo: UnitPhoto, onDelete: (() -> Unit)?, onRetry: () -> Unit) {
+fun PhotoThumb(photo: UnitPhoto, onOpen: () -> Unit) {
     val s = LocalAppStrings.current
-    val bmp = rememberThumbnail(photo.file)
+    val bmp = rememberPhotoBitmap(photo.file, THUMB_EDGE_PX)
     Box(
         modifier = Modifier
             .size(64.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(enabled = photo.upload is UploadState.Failed, onClick = onRetry)
+            .clickable(onClick = onOpen)
     ) {
         bmp?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
         when (photo.upload) {
@@ -171,39 +146,29 @@ fun PhotoThumb(photo: UnitPhoto, onDelete: (() -> Unit)?, onRetry: () -> Unit) {
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = 0.5f)).padding(horizontal = 4.dp)
         )
-        if (onDelete != null) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(22.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(Color.Black.copy(alpha = 0.5f))
-                    .clickable(onClick = onDelete),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.Close, contentDescription = s.rcv_deletePhoto, tint = Color.White, modifier = Modifier.size(14.dp))
-            }
-        }
     }
 }
 
+/** ③ 的缩略图一行；点一张在查看器里打开它。 */
 @Composable
 fun PhotoStrip(
     photos: List<UnitPhoto>,
-    onDelete: ((Long) -> Unit)?,
-    onRetry: (Long) -> Unit,
+    onOpen: (Long) -> Unit,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp)
 ) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = contentPadding) {
         items(photos, key = { it.id }) { p ->
-            PhotoThumb(p, onDelete = onDelete?.let { d -> { d(p.id) } }, onRetry = { onRetry(p.id) })
+            PhotoThumb(p, onOpen = { onOpen(p.id) })
         }
     }
 }
 
 enum class StatusTone { Normal, Busy, Warn, Error }
 
-/** ② 状态面板的一行：标签 · 值 · 可选按钮（重试 / 重拍面单）。 */
+/**
+ * ② 状态面板的一行：标签 · 值 · 可选按钮（重试 / 重拍面单）。
+ * 标签不折行（大字体下宽度跟着字变，最少 72dp）；值只占一行，面板高度不随结果跳。
+ */
 @Composable
 fun StatusLine(label: String, value: String, tone: StatusTone = StatusTone.Normal, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
     val color = when (tone) {
@@ -212,12 +177,19 @@ fun StatusLine(label: String, value: String, tone: StatusTone = StatusTone.Norma
         StatusTone.Error -> MaterialTheme.colorScheme.error
     }
     Row(modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(72.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            softWrap = false,
+            maxLines = 1,
+            modifier = Modifier.widthIn(min = 72.dp).padding(end = 8.dp)
+        )
         if (tone == StatusTone.Busy) {
             CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
             Spacer(Modifier.width(6.dp))
         }
-        Text(value, style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (actionLabel != null && onAction != null) {
             TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(actionLabel) }
         }

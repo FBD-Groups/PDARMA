@@ -70,12 +70,12 @@ fun accessoryChecks(req: AccessoryRequirement?, answers: Map<String, Boolean>): 
     return req.accessories.mapNotNull { a -> answers[a.id]?.let { AccessoryCheckInput(a.id, it) } }
 }
 
+/**
+ * 保存拦截项。不要求 SN 或 UPC / EAN：选了产品就会带 `sku` + `productId`，条码都没有时后端按 SKU 对产品
+ * （`ReceivingProductMatcher`）；没选产品时 [MissingProduct] 已经拦住（设计 §4 ③、§6.2）。
+ */
 enum class SaveBlocker {
     NoPackage, MissingCustomer, MissingProduct,
-    /** 「没识别到 SN 或 UPC，请补拍产品标签」 */
-    MissingCode,
-    /** 「条码对不上所选产品，又没有 SN，请补拍产品标签，或到网页端处理」 */
-    CodesClearedNoSerial,
     AccessoriesIncomplete,
     PhotoUploadFailed
 }
@@ -84,10 +84,6 @@ data class DraftCheck(
     val hasPackage: Boolean,
     val customerId: Long?,
     val productId: Long?,
-    val serial: String?,
-    val upc: String?,
-    val ean: String?,
-    val codesClearedByPick: Boolean,
     val accessoriesRequired: Boolean,
     val accessoryIds: List<String>,
     val accessoryAnswers: Map<String, Boolean>,
@@ -98,9 +94,6 @@ fun saveBlockers(c: DraftCheck): List<SaveBlocker> = buildList {
     if (!c.hasPackage) add(SaveBlocker.NoPackage)
     if (c.customerId == null) add(SaveBlocker.MissingCustomer)
     if (c.productId == null) add(SaveBlocker.MissingProduct)
-    if (c.serial.clean() == null && c.upc.clean() == null && c.ean.clean() == null) {
-        add(if (c.codesClearedByPick) SaveBlocker.CodesClearedNoSerial else SaveBlocker.MissingCode)
-    }
     if (c.accessoriesRequired && c.accessoryIds.any { it !in c.accessoryAnswers }) add(SaveBlocker.AccessoriesIncomplete)
     if (c.photoUploadFailed) add(SaveBlocker.PhotoUploadFailed)
 }
