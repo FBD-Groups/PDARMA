@@ -27,6 +27,8 @@ object ChineseStrings : AppStrings {
     override val home_receiveReport = "收货明细"
     override val home_logout = "退出登录"
     override val home_settings = "设置"
+    override val home_logoutConfirmTitle = "确定退出登录？"
+    override val home_logoutConfirmOk = "退出"
 
     override val dock_title = "Dock 收货"
     override fun dock_batchTitle(number: String) = "批次 $number"
@@ -239,6 +241,11 @@ object ChineseStrings : AppStrings {
     override val settings_customerLoadFailed = "客户列表加载失败"
     override val settings_language = "语言"
     override val settings_fixedCustomerNote = "固定客户只影响产品收货。设好后一直有效，回到这里改成『全部』才恢复自动识别。"
+    override fun settings_customerWithCode(name: String, code: String) = "$name（$code）"
+    override fun settings_customerDeactivated(name: String) = "$name（已停用）"
+    override val settings_noMatchingCustomer = "没有匹配的客户"
+    override val settings_saveFailed = "保存失败，请重试"
+    override val settings_clearSearch = "清除搜索"
 
     override fun rcv_fixedCustomerBanner(name: String) = "固定客户：$name"
     override val rcv_fixedMismatchTitle = "客户不一致"
@@ -246,5 +253,7 @@ object ChineseStrings : AppStrings {
     override fun rcv_fixedMismatchYes(fixed: String) = "是，改成 $fixed"
     override val rcv_fixedMismatchNo = "不是，不收"
     override val rcv_fixedCustomerLocked = "这个包裹已有收货单件，客户改不了，请到网页端处理"
-    override val rcv_fixedCheckFailed = "查询失败，请重试"
+    override val rcv_fixedCheckFailed = "查询包裹单件失败，已退回，请重新扫面单"
+    override val rcv_fixedCustomerChangeBlocked = "这个包裹刚有人收了单件，客户改不了，这件没保存，已退回第一步；请到网页端处理"
+    override val rcv_fixedWaitingPackage = "等待包裹…"
 }

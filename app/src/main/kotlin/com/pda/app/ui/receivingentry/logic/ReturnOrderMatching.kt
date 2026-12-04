@@ -12,6 +12,13 @@ private fun normSn(s: String?) = (s ?: "").replace(WS, "").uppercase()
 private fun normSku(s: String?) = (s ?: "").trim().lowercase()
 private fun isUnknownSku(s: String?) = (s ?: "").trim().uppercase() == UNKNOWN_SKU
 
+/**
+ * 设了固定客户 A 时，退货单候选只保留客户是 A 或没有客户的（设置页设计 §3.7）：
+ * 自动匹配不看客户，后端也不查，别人的退货单行不能挂到按 A 收的单件上。[fixed] 为 null（「全部」）时原样返回。
+ */
+fun candidatesForFixedCustomer(candidates: List<ReturnOrderCandidate>, fixed: CustomerRef?): List<ReturnOrderCandidate> =
+    if (fixed == null) candidates else candidates.filter { it.customerId == null || it.customerId == fixed.id }
+
 /** 逐行照搬网页 findAutoMatchDetail：SN 行精确比 SN；无 SN 行要本件有 SKU，精确 SKU 优先于 UNKNOWN 通配。 */
 fun findAutoMatchLine(candidates: List<ReturnOrderCandidate>, sn: String?, sku: String?): ReturnOrderLine? {
     val snN = normSn(sn)

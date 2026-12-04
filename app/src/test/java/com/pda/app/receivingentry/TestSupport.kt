@@ -127,7 +127,10 @@ class FakeEntryRepo : ReceivingEntryRepository(throwingProxy(), entryTestJson) {
     private fun <T> gated(gate: CompletableDeferred<Unit>?, r: () -> NetworkResult<T>): Flow<NetworkResult<T>> =
         if (gate == null) result(r()) else flow { emit(NetworkResult.Loading); gate.await(); emit(r()) }
 
-    override fun findPackages(warehouseId: Int, tracking: String): Flow<NetworkResult<List<PackageRow>>> { findCalls++; return result(packagesResult) }
+    /** 不为 null 时，查包裹会挂起到它 complete。 */
+    var findGate: CompletableDeferred<Unit>? = null
+
+    override fun findPackages(warehouseId: Int, tracking: String): Flow<NetworkResult<List<PackageRow>>> { findCalls++; return gated(findGate) { packagesResult } }
     override fun getPackage(id: Int): Flow<NetworkResult<ReceivingItemDetailDto>> = gated(packageGate) { packageDetails.removeFirst() }
     override fun updatePackageCustomer(pkg: ReceivingItemDetailDto, customer: CustomerRef): Flow<NetworkResult<Unit>> { customerUpdates += customer; return result(updateResult) }
     /** 不为 null 时，上传会挂起到它 complete。 */

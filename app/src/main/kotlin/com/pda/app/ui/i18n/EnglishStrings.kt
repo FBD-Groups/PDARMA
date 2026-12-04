@@ -27,6 +27,8 @@ object EnglishStrings : AppStrings {
     override val home_receiveReport = "Receiving Details"
     override val home_logout = "Logout"
     override val home_settings = "Settings"
+    override val home_logoutConfirmTitle = "Log out?"
+    override val home_logoutConfirmOk = "Log out"
 
     override val dock_title = "Dock Receive"
     override fun dock_batchTitle(number: String) = "Batch $number"
@@ -239,6 +241,11 @@ object EnglishStrings : AppStrings {
     override val settings_searchCustomer = "Search customers"
     override val settings_customerLoadFailed = "Could not load customers"
     override val settings_language = "Language"
+    override fun settings_customerWithCode(name: String, code: String) = "$name ($code)"
+    override fun settings_customerDeactivated(name: String) = "$name (inactive)"
+    override val settings_noMatchingCustomer = "No matching customers"
+    override val settings_saveFailed = "Save failed. Please try again."
+    override val settings_clearSearch = "Clear search"
     override val settings_fixedCustomerNote = "The fixed customer only affects product receiving. It stays in effect until you change it back to \"All\" here."
 
     override fun rcv_fixedCustomerBanner(name: String) = "Fixed customer: $name"
@@ -247,5 +254,7 @@ object EnglishStrings : AppStrings {
     override fun rcv_fixedMismatchYes(fixed: String) = "Yes, change to $fixed"
     override val rcv_fixedMismatchNo = "No, don't receive"
     override val rcv_fixedCustomerLocked = "This package already has received units, so its customer can't be changed. Please handle it on the web."
-    override val rcv_fixedCheckFailed = "Query failed. Please try again."
+    override val rcv_fixedCheckFailed = "Could not check the package's units. Back to step 1, please scan the label again."
+    override val rcv_fixedCustomerChangeBlocked = "Someone just received a unit on this package, so its customer can't be changed. This unit was not saved; back to step 1. Please handle it on the web."
+    override val rcv_fixedWaitingPackage = "Waiting for package…"
 }

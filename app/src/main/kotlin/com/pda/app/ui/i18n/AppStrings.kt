@@ -41,6 +41,10 @@ interface AppStrings {
     val home_receiveReport: String
     val home_logout: String          // contentDescription
     val home_settings: String        // contentDescription
+    /** 退出登录确认：「确定退出登录？」 */
+    val home_logoutConfirmTitle: String
+    /** 退出登录确认的确定按钮：「退出」 */
+    val home_logoutConfirmOk: String
 
     // ── Dock Receiving ────────────────────────────────────────────────────────
     val dock_title: String
@@ -255,6 +259,14 @@ interface AppStrings {
     val settings_customerLoadFailed: String
     val settings_language: String
     val settings_fixedCustomerNote: String
+    /** 「客户名（代码）」：中文用全角括号，英语 / 西语用半角。 */
+    fun settings_customerWithCode(name: String, code: String): String
+    /** 存着的固定客户已不在在用客户列表里：「客户名（已停用）」。 */
+    fun settings_customerDeactivated(name: String): String
+    val settings_noMatchingCustomer: String
+    val settings_saveFailed: String
+    /** 搜索框清除按钮的 contentDescription。 */
+    val settings_clearSearch: String
 
     // ── 产品收货：固定客户 ──
     fun rcv_fixedCustomerBanner(name: String): String
@@ -263,6 +275,10 @@ interface AppStrings {
     fun rcv_fixedMismatchYes(fixed: String): String
     val rcv_fixedMismatchNo: String
     val rcv_fixedCustomerLocked: String
-    /** 「是，改成 A」时查单件失败。 */
+    /** 「是，改成 A」时查单件失败：包裹已放弃，回到 ①。 */
     val rcv_fixedCheckFailed: String
+    /** 固定客户下保存时发现包裹刚有人收了单件：这件没保存，已退回 ①。 */
+    val rcv_fixedCustomerChangeBlocked: String
+    /** 固定客户下还没定客户（包裹查询中 / 等员工确认）时 ② ③ 的中性提示，不叫员工去选客户。 */
+    val rcv_fixedWaitingPackage: String
 }

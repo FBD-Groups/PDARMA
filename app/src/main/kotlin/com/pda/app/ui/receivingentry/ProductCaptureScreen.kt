@@ -230,7 +230,10 @@ private fun StatusPanel(state: ReceivingEntryUiState, onRetakeLabel: () -> Unit,
         when {
             state.recognizingPhotos || product.matching -> StatusLine(s.rcv_statusProduct, s.rcv_recognizing, StatusTone.Busy)
             product.selected != null -> StatusLine(s.rcv_statusProduct, "${product.selected.sku} · ${product.selected.productName}")
-            state.customer == null && state.pkg is PackageState.Ready -> StatusLine(s.rcv_statusProduct, s.rcv_customerMissing, StatusTone.Warn)
+            // 固定客户时不叫员工去选客户（客户只会是 A），只提示在等包裹 / 等确认。
+            state.customer == null && state.pkg is PackageState.Ready ->
+                if (state.fixedCustomer != null) StatusLine(s.rcv_statusProduct, s.rcv_fixedWaitingPackage)
+                else StatusLine(s.rcv_statusProduct, s.rcv_customerMissing, StatusTone.Warn)
             product.matches.size > 1 -> StatusLine(s.rcv_statusProduct, s.rcv_productAmbiguous, StatusTone.Warn)
             state.productPhotos > 0 -> StatusLine(s.rcv_statusProduct, s.rcv_notFound, StatusTone.Warn)
         }

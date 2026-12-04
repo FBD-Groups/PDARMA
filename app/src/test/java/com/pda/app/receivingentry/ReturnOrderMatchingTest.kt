@@ -4,6 +4,7 @@ import com.pda.app.data.api.model.CustomerRef
 import com.pda.app.data.api.model.ReturnOrderCandidate
 import com.pda.app.data.api.model.ReturnOrderLine
 import com.pda.app.ui.receivingentry.logic.agreedCandidateCustomer
+import com.pda.app.ui.receivingentry.logic.candidatesForFixedCustomer
 import com.pda.app.ui.receivingentry.logic.findAutoMatchLine
 import com.pda.app.ui.receivingentry.logic.lineLabel
 import com.pda.app.ui.receivingentry.logic.markLineUsed
@@ -67,5 +68,15 @@ class ReturnOrderMatchingTest {
         val c = listOf(order(line("a"), line("b")))
         assertEquals("RO-1" to 2, lineLabel(c, "b"))
         assertNull(lineLabel(c, "zz"))
+    }
+
+    @Test
+    fun `fixed customer keeps only its own and customerless return orders`() {
+        val mine = order(line("a"), customerId = 8, name = "Segway")
+        val none = order(line("b"), customerId = null, name = null)
+        val other = order(line("c"), customerId = 7, name = "Pecron")
+        val all = listOf(mine, none, other)
+        assertEquals(listOf(mine, none), candidatesForFixedCustomer(all, CustomerRef(8, "Segway")))
+        assertEquals(all, candidatesForFixedCustomer(all, null))
     }
 }

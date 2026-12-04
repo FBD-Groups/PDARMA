@@ -30,6 +30,7 @@ fun EntryMessage.text(s: AppStrings): String = when (this) {
     is EntryMessage.DuplicateSerial -> s.rcv_duplicateSerial(serial)
     EntryMessage.FixedCustomerLocked -> s.rcv_fixedCustomerLocked
     EntryMessage.FixedCheckFailed -> s.rcv_fixedCheckFailed
+    EntryMessage.FixedCustomerChangeBlocked -> s.rcv_fixedCustomerChangeBlocked
     is EntryMessage.Text -> value
 }
 

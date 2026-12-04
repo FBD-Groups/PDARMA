@@ -80,10 +80,12 @@ fun ConfirmScreen(
                     Text(s.rcv_recognized, style = MaterialTheme.typography.labelLarge)
                     FieldRow(s.rcv_fieldTracking, state.packageRow?.trackingNumber ?: state.label.tracking)
                     FieldRow(s.rcv_fieldPackage, (state.pkg as? PackageState.Ready)?.let { s.rcv_packageNth(it.created, state.savedOnPackage + 1) })
-                    // 固定客户时客户行只显示，不能改（设置页设计 §3.6）。
+                    // 固定客户时客户行只显示，不能改（设置页设计 §3.6）；还没定客户时显示中性的「等待包裹」，不叫员工去选。
                     val customerEditable = state.fixedCustomer == null
                     FieldRow(
-                        s.rcv_fieldCustomer, state.customer?.customer?.name, required = true,
+                        s.rcv_fieldCustomer,
+                        state.customer?.customer?.name ?: if (customerEditable) null else s.rcv_fixedWaitingPackage,
+                        required = customerEditable,
                         actionLabel = if (!customerEditable) null else if (state.customer == null) s.rcv_pickCustomer else s.rcv_change,
                         actionEnabled = !busy,
                         onAction = if (customerEditable) ({ onPick(PickTab.Customer) }) else null

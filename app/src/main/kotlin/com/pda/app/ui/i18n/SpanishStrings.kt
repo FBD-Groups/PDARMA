@@ -27,6 +27,8 @@ object SpanishStrings : AppStrings {
     override val home_receiveReport = "Detalle de recepción"
     override val home_logout = "Cerrar sesión"
     override val home_settings = "Ajustes"
+    override val home_logoutConfirmTitle = "¿Cerrar sesión?"
+    override val home_logoutConfirmOk = "Salir"
 
     override val dock_title = "Recepción en muelle"
     override fun dock_batchTitle(number: String) = "Lote $number"
@@ -239,6 +241,11 @@ object SpanishStrings : AppStrings {
     override val settings_searchCustomer = "Buscar cliente"
     override val settings_customerLoadFailed = "No se pudo cargar la lista de clientes"
     override val settings_language = "Idioma"
+    override fun settings_customerWithCode(name: String, code: String) = "$name ($code)"
+    override fun settings_customerDeactivated(name: String) = "$name (inactivo)"
+    override val settings_noMatchingCustomer = "Ningún cliente coincide"
+    override val settings_saveFailed = "No se pudo guardar. Inténtelo de nuevo."
+    override val settings_clearSearch = "Borrar búsqueda"
     override val settings_fixedCustomerNote = "El cliente fijo solo afecta a la recepción de productos. Sigue vigente hasta que vuelva a elegir «Todos» aquí."
 
     override fun rcv_fixedCustomerBanner(name: String) = "Cliente fijo: $name"
@@ -247,5 +254,7 @@ object SpanishStrings : AppStrings {
     override fun rcv_fixedMismatchYes(fixed: String) = "Sí, cambiar a $fixed"
     override val rcv_fixedMismatchNo = "No, no recibir"
     override val rcv_fixedCustomerLocked = "Este paquete ya tiene unidades recibidas; no se puede cambiar el cliente. Resuélvalo en la web."
-    override val rcv_fixedCheckFailed = "La consulta falló. Inténtelo de nuevo."
+    override val rcv_fixedCheckFailed = "No se pudieron consultar las unidades del paquete. Vuelta al paso 1; escanee la etiqueta de nuevo."
+    override val rcv_fixedCustomerChangeBlocked = "Alguien acaba de recibir una unidad en este paquete y no se puede cambiar el cliente. Esta unidad no se guardó; vuelta al paso 1. Resuélvalo en la web."
+    override val rcv_fixedWaitingPackage = "Esperando el paquete…"
 }

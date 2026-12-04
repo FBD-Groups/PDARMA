@@ -160,6 +160,8 @@ private fun ProductList(
     val s = LocalAppStrings.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
+            // 固定客户时没有客户标签可选：只提示在等包裹，不叫员工去选客户。
+            state.customer == null && state.fixedCustomer != null -> Text(s.rcv_fixedWaitingPackage, color = MaterialTheme.colorScheme.onSurfaceVariant)
             state.customer == null -> Text(s.rcv_selectCustomerFirst, color = MaterialTheme.colorScheme.error)
             state.pick.productsLoading -> CircularProgressIndicator(Modifier.size(24.dp))
             state.pick.productsFailed -> Row(verticalAlignment = Alignment.CenterVertically) {

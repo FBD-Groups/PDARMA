@@ -40,6 +40,7 @@ import com.pda.app.ui.receivingentry.logic.UncertainSaveVerifier
 import com.pda.app.ui.receivingentry.logic.UnitDraft
 import com.pda.app.ui.receivingentry.logic.UnitPresence
 import com.pda.app.ui.receivingentry.logic.agreedCandidateCustomer
+import com.pda.app.ui.receivingentry.logic.candidatesForFixedCustomer
 import com.pda.app.ui.receivingentry.logic.checkFixedCustomer
 import com.pda.app.ui.receivingentry.logic.codesAfterProductPick
 import com.pda.app.ui.receivingentry.logic.markLineUsed
@@ -139,6 +140,12 @@ class ReceivingEntryViewModel @Inject constructor(
     private var fixedCustomer: CustomerRef? = null
 
     /**
+     * 固定客户不一致时员工点「是，改成 A」确认过的包裹（receivingItemId）。operatorChanged 只对这个包裹算数：
+     * 包裹作废换到别的包裹时不能沿用这次确认，得按新包裹的客户重新判断。
+     */
+    private var fixedConfirmedFor: Int? = null
+
+    /**
      * 进入时读一次固定客户，本次进入期间不变（设置页设计 §3.2）。查 / 建包裹和面单识别都先等它，
      * 读完之前不会定客户。读失败按「全部」处理。
      */
@@ -148,7 +155,14 @@ class ReceivingEntryViewModel @Inject constructor(
         // 进入收货录入时补关上次没关掉的批次（设计 §6.1 第 6 点）；本次还没建批次，不用排除。
         batchCloser.closeAllInBackground()
         fixedLoad = viewModelScope.async {
-            val c = attempt("fixedCustomer") { userPreferences.fixedCustomer.first() }
+            val c = try {
+                userPreferences.fixedCustomer.first()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "read fixed customer failed, falling back to all customers: ${e.message}", e)
+                null
+            }
             fixedCustomer = c
             _uiState.update { it.copy(fixedCustomer = c) }
             c
@@ -299,8 +313,15 @@ class ReceivingEntryViewModel @Inject constructor(
         }
         launchForPackage("returnOrders") {
             val r = entryRepo.matchCandidates(input.tracking, warehouseId).awaitResult()
+            val fixed = fixedLoad.await()
             _uiState.update {
-                it.copy(returnOrders = if (r is NetworkResult.Success) ReturnOrderState(candidates = r.data) else ReturnOrderState(failed = true))
+                it.copy(
+                    returnOrders = if (r is NetworkResult.Success) {
+                        ReturnOrderState(candidates = candidatesForFixedCustomer(r.data, fixed))
+                    } else {
+                        ReturnOrderState(failed = true)
+                    }
+                )
             }
             refreshCustomer()
         }
@@ -340,21 +361,27 @@ class ReceivingEntryViewModel @Inject constructor(
     /**
      * 包裹已有客户 → 面单 AI → 退货单候选一致的客户（设计 §6.1 第 4 点）。员工改过就不再自动换。
      * 设了固定客户：只看包裹客户，没有或一致就用固定客户，是别人就弹确认（设置页设计 §3.4）。
+     * 固定客户下「员工改过」只对确认过的那个包裹算数（[fixedConfirmedFor]），换了包裹要重新判断。
      */
     private fun refreshCustomer() {
         val s = _uiState.value
-        if (s.pkg is PackageState.Idle || s.pkg is PackageState.Looking || s.customerChangedByOperator) return
+        if (s.pkg is PackageState.Idle || s.pkg is PackageState.Looking) return
         val fixed = fixedCustomer
         val chosen = if (fixed != null) {
+            if (s.customerChangedByOperator && s.packageRow?.receivingItemId == fixedConfirmedFor) return
             when (val c = checkFixedCustomer(s.packageCustomer, fixed)) {
                 is FixedCustomerCheck.Use -> c.chosen
                 is FixedCustomerCheck.Mismatch -> return askFixedMismatch(c.packageCustomer, fixed)
             }
         } else {
+            if (s.customerChangedByOperator) return
             resolveInitialCustomer(s.packageCustomer, s.label.customer, agreedCandidateCustomer(s.returnOrders.candidates)) ?: return
         }
         if (chosen.customer.id == s.customer?.customer?.id) {
-            if (chosen != s.customer) _uiState.update { it.copy(customer = chosen) }
+            // 客户没变：产品留着。之前那次「是」属于别的包裹，这里不再算员工改过。
+            if (chosen != s.customer || s.customerChangedByOperator) {
+                _uiState.update { it.copy(customer = chosen, customerChangedByOperator = false) }
+            }
             return
         }
         applyCustomer(chosen, operatorChanged = false)
@@ -390,10 +417,13 @@ class ReceivingEntryViewModel @Inject constructor(
 
     // ───────────────────────── 固定客户不一致 ─────────────────────────
 
-    /** 包裹客户 B ≠ 固定客户 A：清掉客户（不按 B 查产品），弹不能关掉的确认（设置页设计 §3.5）。 */
+    /**
+     * 包裹客户 B ≠ 固定客户 A：弹不能关掉的确认（设置页设计 §3.5），弹窗开着时不能保存。
+     * 客户和产品都不动：固定客户下客户从来不会是 B（不会按 B 查产品）；保存时冲突、包裹作废换包裹再问时，
+     * 当前客户已经是 A，员工在 A 下拍的照片、选的产品点「是」之后要还在。
+     */
     private fun askFixedMismatch(packageCustomer: CustomerRef, fixed: CustomerRef) {
         if (_uiState.value.dialog is EntryDialog.FixedCustomerMismatch) return
-        if (_uiState.value.customer != null) applyCustomer(null, operatorChanged = false)
         _uiState.update { it.copy(dialog = EntryDialog.FixedCustomerMismatch(packageCustomer, fixed)) }
     }
 
@@ -421,8 +451,15 @@ class ReceivingEntryViewModel @Inject constructor(
             }
             when (p) {
                 UnitPresence.NoUnits -> {
-                    _uiState.update { it.copy(dialog = null) }
-                    applyCustomer(ChosenCustomer(d.fixed, CustomerSource.Fixed), operatorChanged = true)
+                    fixedConfirmedFor = row.receivingItemId
+                    val chosen = ChosenCustomer(d.fixed, CustomerSource.Fixed)
+                    if (now.customer?.customer?.id == d.fixed.id) {
+                        // 已经按 A 在收（保存时冲突 / 换包裹后再问）：只标记员工改过，照片和选好的产品都留着。
+                        _uiState.update { it.copy(dialog = null, customer = chosen, customerChangedByOperator = true) }
+                    } else {
+                        _uiState.update { it.copy(dialog = null) }
+                        applyCustomer(chosen, operatorChanged = true)
+                    }
                 }
                 UnitPresence.HasUnits -> abandonPackage(EntryMessage.FixedCustomerLocked)
                 UnitPresence.Unknown -> abandonPackage(EntryMessage.FixedCheckFailed)
@@ -708,8 +745,8 @@ class ReceivingEntryViewModel @Inject constructor(
             }
             is SaveStep.CustomerChangeBlocked -> {
                 if (fixedCustomer != null) {
-                    // 改不回固定客户，也不能退回数据库里别人的客户：提示后按「不收」处理（设置页设计 §3.5）。
-                    abandonPackage(EntryMessage.CustomerChangeBlocked)
+                    // 改不回固定客户，也不能退回数据库里别人的客户：提示这件没保存，按「不收」处理（设置页设计 §3.5）。
+                    abandonPackage(EntryMessage.FixedCustomerChangeBlocked)
                     return
                 }
                 _uiState.update { it.copy(savePhase = SavePhase.Idle, pick = it.pick.copy(customerLock = CustomerLock.Locked)) }
@@ -771,7 +808,9 @@ class ReceivingEntryViewModel @Inject constructor(
                 Log.i(TAG, "refreshReturnOrders: stale result dropped")
                 return@launchForPackage
             }
-            if (r is NetworkResult.Success) _uiState.update { it.copy(returnOrders = ReturnOrderState(candidates = r.data)) }
+            if (r is NetworkResult.Success) {
+                _uiState.update { it.copy(returnOrders = ReturnOrderState(candidates = candidatesForFixedCustomer(r.data, fixedCustomer))) }
+            }
         }
     }
 
@@ -823,6 +862,7 @@ class ReceivingEntryViewModel @Inject constructor(
 
     /**
      * 包裹已作废 / 不存在：按原 Tracking 重新找或建（不再挂面单照片），本包裹计数清零；员工改过的客户保留（设计 §6.6）。
+     * 固定客户下例外：「是，改成 A」只对原包裹算数，换上新包裹前清掉，按新包裹的客户重新判断（是 B 就再问）。
      * 「已换到新包裹」只在真的换上了才提示。期间这一件 / 包裹被换掉，结果丢弃。
      */
     private fun relocatePackage() {
@@ -834,6 +874,10 @@ class ReceivingEntryViewModel @Inject constructor(
             if (isStale(gen)) {
                 Log.i(TAG, "relocate: stale result dropped")
                 return@launchForPackage
+            }
+            if (fixedCustomer != null) {
+                fixedConfirmedFor = null
+                _uiState.update { it.copy(customerChangedByOperator = false) }
             }
             applyPackage(next)
             message(if (next is PackageState.Ready) EntryMessage.PackageGoneSwitched else EntryMessage.PackageGoneRelocateFailed)
@@ -1022,6 +1066,7 @@ class ReceivingEntryViewModel @Inject constructor(
         unitJob = SupervisorJob(packageJob)
         lastLabelInput = null
         lastMatchKey = null
+        fixedConfirmedFor = null
         confirmedAlerts.clear()
         pending = null
         knownUnitIds = emptySet()

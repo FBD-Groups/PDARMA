@@ -19,7 +19,8 @@ class EntryTextsTest {
         EntryMessage.ErrProductAmbiguous, EntryMessage.ErrNoCode, EntryMessage.ErrAccessories,
         EntryMessage.PackageGoneSwitched, EntryMessage.PackageGoneRelocateFailed, EntryMessage.ErrServer,
         EntryMessage.ErrNetwork, EntryMessage.ErrNoPermission, EntryMessage.NotSavedRetry,
-        EntryMessage.DuplicateSerial("SN1"), EntryMessage.Text("raw")
+        EntryMessage.DuplicateSerial("SN1"), EntryMessage.FixedCustomerLocked, EntryMessage.FixedCheckFailed,
+        EntryMessage.FixedCustomerChangeBlocked, EntryMessage.Text("raw")
     )
 
     @Test

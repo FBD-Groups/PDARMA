@@ -149,8 +149,10 @@ sealed interface EntryMessage {
     data class DuplicateSerial(val serial: String) : EntryMessage
     /** 固定客户不一致、员工点「是」，但包裹已有单件。 */
     data object FixedCustomerLocked : EntryMessage
-    /** 固定客户不一致、员工点「是」，查单件失败。 */
+    /** 固定客户不一致、员工点「是」，查单件失败：包裹已放弃，回到 ①。 */
     data object FixedCheckFailed : EntryMessage
+    /** 固定客户下保存时发现包裹刚有人收了单件、客户改不了：这件没保存，已退回 ①。 */
+    data object FixedCustomerChangeBlocked : EntryMessage
     /** 只放后端错误体里的原文（后端本身是中文的提示，或者没法归类的 400 / 409）；兜底 / 异常文字不能放这里。 */
     data class Text(val value: String) : EntryMessage
 }

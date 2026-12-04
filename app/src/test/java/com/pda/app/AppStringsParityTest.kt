@@ -50,7 +50,14 @@ class AppStringsParityTest {
             val body = s.rcv_fixedMismatchBody("Pkg Co", "Fixed Co")
             assertTrue("$name fixedMismatchBody", body.contains("Pkg Co") && body.contains("Fixed Co"))
             assertTrue("$name fixedMismatchYes", s.rcv_fixedMismatchYes("Fixed Co").contains("Fixed Co"))
+            val withCode = s.settings_customerWithCode("Acme", "UF001")
+            assertTrue("$name customerWithCode", withCode.contains("Acme") && withCode.contains("UF001"))
+            assertTrue("$name customerDeactivated", s.settings_customerDeactivated("Acme").contains("Acme"))
         }
+        // 中文用全角括号，英语 / 西语用半角。
+        assertEquals("Acme（UF001）", ChineseStrings.settings_customerWithCode("Acme", "UF001"))
+        assertEquals("Acme (UF001)", EnglishStrings.settings_customerWithCode("Acme", "UF001"))
+        assertEquals("Acme (UF001)", SpanishStrings.settings_customerWithCode("Acme", "UF001"))
     }
 
     @Test
