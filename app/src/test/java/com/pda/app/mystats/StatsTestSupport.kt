@@ -1,6 +1,19 @@
 package com.pda.app.mystats
 
+import com.pda.app.data.NetworkResult
+import com.pda.app.data.api.ReportApiService
+import com.pda.app.data.api.model.CustomerCount
+import com.pda.app.data.api.model.RecentEntry
+import com.pda.app.data.api.model.StatsGranularity
+import com.pda.app.data.api.model.Throughput
+import com.pda.app.data.api.model.TrendBucket
+import com.pda.app.data.api.model.UserInfoDto
+import com.pda.app.data.repository.MyStatsRepository
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.Json
+import java.time.LocalDate
 
 /** 跟 NetworkModule.provideJson() 保持一致。 */
 val statsTestJson = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
@@ -27,3 +40,62 @@ const val DETAILS_JSON = """
            "quantity":1,"fromStatus":null,"toStatus":null,"warehouse":"FBD","place":null,"note":null},
           {"at":"2026-12-03T10:40:00","stage":"Receiving","serialNumber":"","sku":null,"customer":null}]}
 """
+
+/** 2026-12-03 是星期四：本周窗口 11-30 ~ 12-03。 */
+val TODAY: LocalDate = LocalDate.of(2026, 12, 3)
+
+data class ThroughputCall(val warehouseId: Int, val from: LocalDate, val to: LocalDate, val granularity: StatsGranularity, val actor: String)
+data class RecentCall(val warehouseId: Int, val from: LocalDate, val to: LocalDate, val actor: String, val pageSize: Int)
+
+private val unusedReportApi = object : ReportApiService {
+    override suspend fun dailyThroughput(warehouseId: Int, dateFrom: String, dateTo: String, granularity: String, actor: String) =
+        error("unused")
+    override suspend fun details(warehouseId: Int, dateFrom: String, dateTo: String, stage: String, detailActor: String, pageSize: Int, page: Int) =
+        error("unused")
+}
+
+/** 记录调用、按调用参数给结果；[gate] 不为 null 时 throughput 等它完成才出结果。 */
+class FakeStatsRepo : MyStatsRepository(unusedReportApi) {
+    val throughputCalls = mutableListOf<ThroughputCall>()
+    val recentCalls = mutableListOf<RecentCall>()
+    var throughputAnswer: (ThroughputCall) -> NetworkResult<Throughput> = { NetworkResult.Success(throughput()) }
+    var recentAnswer: (RecentCall) -> NetworkResult<List<RecentEntry>> = { NetworkResult.Success(emptyList()) }
+    var gate: CompletableDeferred<Unit>? = null
+
+    override fun throughput(warehouseId: Int, from: LocalDate, to: LocalDate, granularity: StatsGranularity, actor: String): Flow<NetworkResult<Throughput>> {
+        val call = ThroughputCall(warehouseId, from, to, granularity, actor)
+        throughputCalls += call
+        val waitFor = gate
+        return flow {
+            emit(NetworkResult.Loading)
+            waitFor?.await()
+            emit(throughputAnswer(call))
+        }
+    }
+
+    override fun recent(warehouseId: Int, from: LocalDate, to: LocalDate, actor: String, pageSize: Int): Flow<NetworkResult<List<RecentEntry>>> {
+        val call = RecentCall(warehouseId, from, to, actor, pageSize)
+        recentCalls += call
+        return flow {
+            emit(NetworkResult.Loading)
+            emit(recentAnswer(call))
+        }
+    }
+}
+
+fun throughput(
+    receiving: Int = 0,
+    dock: Int = 0,
+    trend: List<TrendBucket> = emptyList(),
+    customers: List<CustomerCount> = emptyList()
+) = Throughput(receiving, dock, trend, customers)
+
+fun hourBucket(day: LocalDate, hour: Int, n: Int) = TrendBucket(day.atTime(hour, 0), n)
+fun dayBucket(day: LocalDate, n: Int) = TrendBucket(day.atStartOfDay(), n)
+fun cust(name: String?, receiving: Int) = CustomerCount(null, name, null, receiving)
+
+fun statsUser(
+    userId: String = "ABC-123",
+    pages: List<String> = listOf("reports"),
+    roles: List<String> = emptyList()
+) = UserInfoDto(userId = userId, username = "tester", email = "tester@example.com", fullName = "Tester", roles = roles, allowedPages = pages)
