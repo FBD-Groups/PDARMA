@@ -25,8 +25,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -304,17 +302,6 @@ open class ReceivingRepository @Inject constructor(
         }
     }
 
-    private fun errorFrom(resp: Response<*>, fallback: String): NetworkResult.Error {
-        val serverError = runCatching {
-            resp.errorBody()?.string()?.let { body ->
-                Json.parseToJsonElement(body).jsonObject["error"]?.jsonPrimitive?.content
-            }
-        }.getOrNull()
-        val message = serverError ?: when (resp.code()) {
-            401 -> "Session expired, please sign in again"
-            403 -> "No permission, contact your administrator"
-            else -> "$fallback (${resp.code()})"
-        }
-        return NetworkResult.Error(message, resp.code())
-    }
+    private fun errorFrom(resp: Response<*>, fallback: String): NetworkResult.Error =
+        com.pda.app.data.errorResultFrom(resp, fallback)
 }
