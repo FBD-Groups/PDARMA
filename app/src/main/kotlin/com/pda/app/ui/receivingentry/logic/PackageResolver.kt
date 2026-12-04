@@ -1,0 +1,159 @@
+package com.pda.app.ui.receivingentry.logic
+
+import android.util.Log
+import com.pda.app.data.NetworkResult
+import com.pda.app.data.api.model.CreateItemRequest
+import com.pda.app.data.api.model.CustomerRef
+import com.pda.app.data.api.model.PackageRow
+import com.pda.app.data.awaitResult
+import com.pda.app.data.prefs.PendingBatch
+import com.pda.app.data.prefs.PendingBatchStore
+import com.pda.app.data.repository.ReceivingEntryRepository
+import com.pda.app.data.repository.ReceivingRepository
+import java.time.LocalDateTime
+
+data class LabelInput(
+    /** 已经 sanitizeTracking / shortenFedExTracking 清洗过。 */
+    val tracking: String,
+    /** normalizeCarrier 之后的值，猜不出为空字符串（建包裹时填 Other）。 */
+    val carrier: String,
+    /** 只有识别到非空 customerId 才算（设计 §6.1 第 1 点）。 */
+    val customer: CustomerRef?,
+    /** Barcode / AI / Manual。 */
+    val source: String,
+    /** 面单照片的上传字节；手动输入 Tracking 时为 null。 */
+    val labelPhoto: ByteArray?,
+    val labelPhotoName: String
+)
+
+enum class LabelPhotoStatus { NoPhoto, Attached, AlreadyAttached, SkippedClosed, SkippedFull, Failed }
+
+sealed interface PackageLookup {
+    data class Found(val pkg: PackageRow, val isOld: Boolean, val photo: LabelPhotoStatus) : PackageLookup
+    data class Created(val pkg: PackageRow, val photo: LabelPhotoStatus) : PackageLookup
+    /** 查询失败或超时：不自动新建（避免重复建包裹），由员工点重试。 */
+    data class LookupFailed(val message: String) : PackageLookup
+    /** 建批次 / 建包裹失败：重试时会先重新查一次。 */
+    data class CreateFailed(val message: String) : PackageLookup
+}
+
+/** 照片已满的 400 是纯字符串，开头固定（ReceivingService.cs:1785）。 */
+const val PHOTO_FULL_PREFIX = "A receiving item can have at most"
+
+class PackageResolver(
+    private val warehouseId: Int,
+    private val entryRepo: ReceivingEntryRepository,
+    private val dockRepo: ReceivingRepository,
+    private val batchStore: PendingBatchStore,
+    private val now: () -> LocalDateTime = LocalDateTime::now
+) {
+    private companion object {
+        const val TAG = "PDA/PackageResolver"
+    }
+
+    /** 本次进入收货录入自己建的批次；退出时由 ViewModel 交给 PendingBatchCloser 关闭。 */
+    var currentBatchId: Int? = null
+        private set
+
+    /** 本次已经挂过（或确定不用挂）面单照片的包裹。 */
+    private val photoHandled = mutableSetOf<Int>()
+
+    /** 每次调用都先查（重试也一样），查到复用，确认没有才建。 */
+    suspend fun resolve(input: LabelInput): PackageLookup {
+        val rows = when (val r = entryRepo.findPackages(warehouseId, input.tracking).awaitResult()) {
+            is NetworkResult.Success -> r.data
+            is NetworkResult.Error -> return PackageLookup.LookupFailed(r.message)
+            NetworkResult.Loading -> return PackageLookup.LookupFailed("")
+        }
+        val existing = pickPackage(rows)
+        return if (existing != null) {
+            PackageLookup.Found(existing, isOldPackage(existing.receivedDate, now()), attachLabelPhoto(existing, input))
+        } else {
+            createPackage(input)
+        }
+    }
+
+    /** 已有包裹：传 receiving-photos 再挂；只给 Open 的挂；同一包裹本次只挂一次（设计 §6.1 第 3 点）。 */
+    private suspend fun attachLabelPhoto(pkg: PackageRow, input: LabelInput): LabelPhotoStatus {
+        val bytes = input.labelPhoto ?: return LabelPhotoStatus.NoPhoto
+        val id = pkg.receivingItemId
+        if (id in photoHandled) return LabelPhotoStatus.AlreadyAttached
+        if (!pkg.status.equals("O", ignoreCase = true)) {
+            photoHandled += id
+            return LabelPhotoStatus.SkippedClosed
+        }
+        val url = when (val up = entryRepo.uploadUnitPhoto(bytes, input.labelPhotoName).awaitResult()) {
+            is NetworkResult.Success -> up.data
+            else -> return LabelPhotoStatus.Failed
+        }
+        return when (val r = entryRepo.attachPackagePhoto(id, url).awaitResult()) {
+            is NetworkResult.Success -> { photoHandled += id; LabelPhotoStatus.Attached }
+            is NetworkResult.Error -> when {
+                r.code == 409 -> { photoHandled += id; Log.i(TAG, "package $id no longer open, label photo skipped"); LabelPhotoStatus.SkippedClosed }
+                r.code == 400 && r.message.startsWith(PHOTO_FULL_PREFIX) -> { photoHandled += id; LabelPhotoStatus.SkippedFull }
+                else -> { Log.w(TAG, "attach label photo to $id failed: ${r.code} ${r.message}"); LabelPhotoStatus.Failed }
+            }
+            NetworkResult.Loading -> LabelPhotoStatus.Failed
+        }
+    }
+
+    /** 新建包裹：面单照片传 dock 地址，放进建包裹请求的 photoPaths（设计 §6.1 第 2、3 点）。 */
+    private suspend fun createPackage(input: LabelInput): PackageLookup {
+        val dockUrl = input.labelPhoto?.let { bytes ->
+            (dockRepo.uploadPhoto(bytes, input.labelPhotoName).awaitResult() as? NetworkResult.Success)?.data
+        }
+        val photo = when {
+            input.labelPhoto == null -> LabelPhotoStatus.NoPhoto
+            dockUrl == null -> LabelPhotoStatus.Failed
+            else -> LabelPhotoStatus.Attached
+        }
+        val carrier = input.carrier.ifBlank { "Other" }
+        repeat(2) { attempt ->
+            val batchId = when (val b = ensureBatch()) {
+                is NetworkResult.Success -> b.data
+                is NetworkResult.Error -> return PackageLookup.CreateFailed(b.message)
+                NetworkResult.Loading -> return PackageLookup.CreateFailed("")
+            }
+            val req = CreateItemRequest(
+                receivingBatchId = batchId,
+                trackingNumber = input.tracking,
+                carrier = carrier,
+                customerId = input.customer?.id,
+                customerName = input.customer?.name,
+                photoPaths = dockUrl?.let { listOf(it) },
+                source = input.source,
+                needsReview = false
+            )
+            when (val r = dockRepo.createItem(req).awaitResult()) {
+                is NetworkResult.Success -> return PackageLookup.Created(
+                    PackageRow(r.data, input.tracking, carrier, input.customer?.id, input.customer?.name, null, "O", now()),
+                    photo
+                )
+                is NetworkResult.Error ->
+                    if (r.code == 409 && attempt == 0) {
+                        // 批次已不是 Open（比如被网页端关了）：从列表删掉，换新批次再建。
+                        batchStore.remove(batchId)
+                        currentBatchId = null
+                    } else {
+                        return PackageLookup.CreateFailed(r.message)
+                    }
+                NetworkResult.Loading -> return PackageLookup.CreateFailed("")
+            }
+        }
+        return PackageLookup.CreateFailed("")
+    }
+
+    /** 同一次进入只建一个批次；建成功就加进待关列表。建包裹失败重试时复用。 */
+    private suspend fun ensureBatch(): NetworkResult<Int> {
+        currentBatchId?.let { return NetworkResult.Success(it) }
+        return when (val r = dockRepo.createBatch(warehouseId).awaitResult()) {
+            is NetworkResult.Success -> {
+                currentBatchId = r.data.batchId
+                batchStore.add(PendingBatch(r.data.batchId, warehouseId))
+                NetworkResult.Success(r.data.batchId)
+            }
+            is NetworkResult.Error -> r
+            NetworkResult.Loading -> NetworkResult.Error("")
+        }
+    }
+}
