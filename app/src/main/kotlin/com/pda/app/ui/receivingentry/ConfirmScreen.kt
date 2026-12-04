@@ -57,6 +57,7 @@ fun ConfirmScreen(
 
     Column(Modifier.fillMaxSize()) {
         PdaTopBar(title = s.rcv_title, onBack = if (busy) null else onBack)
+        FixedCustomerBanner(state.fixedCustomer)
         StepBar(current = 2)
         Column(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -79,11 +80,13 @@ fun ConfirmScreen(
                     Text(s.rcv_recognized, style = MaterialTheme.typography.labelLarge)
                     FieldRow(s.rcv_fieldTracking, state.packageRow?.trackingNumber ?: state.label.tracking)
                     FieldRow(s.rcv_fieldPackage, (state.pkg as? PackageState.Ready)?.let { s.rcv_packageNth(it.created, state.savedOnPackage + 1) })
+                    // 固定客户时客户行只显示，不能改（设置页设计 §3.6）。
+                    val customerEditable = state.fixedCustomer == null
                     FieldRow(
                         s.rcv_fieldCustomer, state.customer?.customer?.name, required = true,
-                        actionLabel = if (state.customer == null) s.rcv_pickCustomer else s.rcv_change,
+                        actionLabel = if (!customerEditable) null else if (state.customer == null) s.rcv_pickCustomer else s.rcv_change,
                         actionEnabled = !busy,
-                        onAction = { onPick(PickTab.Customer) }
+                        onAction = if (customerEditable) ({ onPick(PickTab.Customer) }) else null
                     )
                     FieldRow(
                         s.rcv_fieldProduct, state.product.selected?.let { "${it.sku} · ${it.productName}" }, required = true,

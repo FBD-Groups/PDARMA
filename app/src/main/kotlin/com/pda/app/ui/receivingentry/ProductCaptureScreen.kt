@@ -80,6 +80,8 @@ fun ProductCaptureScreen(
         if (uri != null) scope.launch { copyImageToCache(context, uri)?.let(onPhoto) }
     }
     val full = state.photos.size >= ReceivingEntryViewModel.MAX_PHOTOS
+    // 客户不一致的确认还没回答：不能拍产品（设置页设计 §3.5）。
+    val canShoot = !full && !state.awaitingFixedConfirm
     val chipColors = FilterChipDefaults.filterChipColors(
         containerColor = Color.Black.copy(alpha = 0.4f),
         labelColor = Color.White,
@@ -89,12 +91,13 @@ fun ProductCaptureScreen(
 
     Column(Modifier.fillMaxSize()) {
         PdaTopBar(title = s.rcv_title, onBack = back)
+        FixedCustomerBanner(state.fixedCustomer)
         StepBar(current = 1)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CameraCapture(
                 modifier = Modifier.fillMaxSize(),
                 onPhotoCaptured = onPhoto,
-                captureEnabled = !full,
+                captureEnabled = canShoot,
                 controls = { shutter ->
                     Row(
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 12.dp),
@@ -103,7 +106,7 @@ fun ProductCaptureScreen(
                     ) {
                         FilledTonalButton(
                             onClick = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                            enabled = !full
+                            enabled = canShoot
                         ) {
                             Icon(Icons.Default.PhotoLibrary, contentDescription = null)
                             Spacer(Modifier.width(4.dp))

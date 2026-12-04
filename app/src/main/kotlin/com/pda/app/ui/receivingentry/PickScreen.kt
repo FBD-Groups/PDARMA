@@ -55,17 +55,21 @@ fun PickScreen(
     onPickProduct: (ProductCandidate) -> Unit
 ) {
     val s = LocalAppStrings.current
-    var tab by rememberSaveable { mutableStateOf(initialTab) }
+    val tabs = state.pickTabs
+    var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
+    // 固定客户时没有客户标签（设置页设计 §3.6）：选的标签不在就落到第一个可用的。
+    val tab = if (selectedTab in tabs) selectedTab else tabs.first()
     var query by rememberSaveable(tab) { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize()) {
         PdaTopBar(title = s.rcv_pickTitle, onBack = onBack)
+        FixedCustomerBanner(state.fixedCustomer)
         Column(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PickTab.entries.forEach { t ->
+            if (tabs.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                tabs.forEach { t ->
                     FilterChip(
                         selected = tab == t,
-                        onClick = { tab = t; onTab(t) },
+                        onClick = { selectedTab = t; onTab(t) },
                         label = { Text(if (t == PickTab.Customer) s.rcv_tabCustomer else s.rcv_tabProduct) },
                         modifier = Modifier.weight(1f)
                     )

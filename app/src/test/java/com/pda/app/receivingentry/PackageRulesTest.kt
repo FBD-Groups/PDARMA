@@ -2,7 +2,10 @@ package com.pda.app.receivingentry
 
 import com.pda.app.data.api.model.CustomerRef
 import com.pda.app.data.api.model.PackageRow
+import com.pda.app.ui.receivingentry.logic.ChosenCustomer
 import com.pda.app.ui.receivingentry.logic.CustomerSource
+import com.pda.app.ui.receivingentry.logic.FixedCustomerCheck
+import com.pda.app.ui.receivingentry.logic.checkFixedCustomer
 import com.pda.app.ui.receivingentry.logic.WriteBackDecision
 import com.pda.app.ui.receivingentry.logic.decideWriteBack
 import com.pda.app.ui.receivingentry.logic.isOldPackage
@@ -53,5 +56,14 @@ class PackageRulesTest {
         assertEquals(WriteBackDecision.Write, decideWriteBack(db = a, local = b, operatorChanged = true))
         assertEquals(WriteBackDecision.UseDb(a), decideWriteBack(db = a, local = null, operatorChanged = false))
         assertEquals(WriteBackDecision.Missing, decideWriteBack(db = null, local = null, operatorChanged = false))
+    }
+
+    @Test
+    fun `fixed customer is used when the package has none or the same one, otherwise mismatch`() {
+        val fixed = CustomerRef(8, "Segway")
+        val use = FixedCustomerCheck.Use(ChosenCustomer(fixed, CustomerSource.Fixed))
+        assertEquals(use, checkFixedCustomer(pkg = null, fixed = fixed))
+        assertEquals(use, checkFixedCustomer(pkg = CustomerRef(8, "SEGWAY Inc"), fixed = fixed))
+        assertEquals(FixedCustomerCheck.Mismatch(CustomerRef(7, "Pecron")), checkFixedCustomer(pkg = CustomerRef(7, "Pecron"), fixed = fixed))
     }
 }

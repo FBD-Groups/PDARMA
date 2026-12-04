@@ -15,7 +15,8 @@ fun pickPackage(rows: List<PackageRow>): PackageRow? =
 fun isOldPackage(receivedDate: LocalDateTime?, now: LocalDateTime): Boolean =
     receivedDate != null && receivedDate.isBefore(now.minusDays(OLD_PACKAGE_DAYS))
 
-enum class CustomerSource { Package, Label, ReturnOrder, Operator }
+/** Fixed：设置里指定的产品收货固定客户（设置页设计 §3.3）。 */
+enum class CustomerSource { Package, Label, ReturnOrder, Operator, Fixed }
 
 data class ChosenCustomer(val customer: CustomerRef, val source: CustomerSource)
 
@@ -26,6 +27,22 @@ fun resolveInitialCustomer(pkg: CustomerRef?, label: CustomerRef?, agreed: Custo
     agreed != null -> ChosenCustomer(agreed, CustomerSource.ReturnOrder)
     else -> null
 }
+
+/** 设了固定客户时，查到的包裹客户怎么处理（设置页设计 §3.4）。 */
+sealed interface FixedCustomerCheck {
+    /** 包裹没有客户或就是固定客户：用固定客户。没有客户的，保存时按现有写回流程写上。 */
+    data class Use(val chosen: ChosenCustomer) : FixedCustomerCheck
+    /** 包裹客户是别人：问员工要不要改成固定客户。 */
+    data class Mismatch(val packageCustomer: CustomerRef) : FixedCustomerCheck
+}
+
+/** 面单 AI 和退货单推出来的客户都不参与，只看包裹客户。 */
+fun checkFixedCustomer(pkg: CustomerRef?, fixed: CustomerRef): FixedCustomerCheck =
+    if (pkg == null || pkg.id == fixed.id) {
+        FixedCustomerCheck.Use(ChosenCustomer(fixed, CustomerSource.Fixed))
+    } else {
+        FixedCustomerCheck.Mismatch(pkg)
+    }
 
 sealed interface WriteBackDecision {
     /** 数据库和 PDA 一样，不用写。 */

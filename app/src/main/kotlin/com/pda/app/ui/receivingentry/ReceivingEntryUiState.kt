@@ -121,6 +121,11 @@ sealed interface EntryDialog {
     data object SerialQueryFailed : EntryDialog
     /** units 为 null 表示单件列表没查到。 */
     data class NoSerial(val units: RecentUnits?, val hint: UncertainHint) : EntryDialog
+    /**
+     * 设了固定客户，查到的包裹却是别的客户（设置页设计 §3.5）。不能点外面关掉。
+     * checking：点了「是，改成 A」，正在查包裹有没有单件，两个按钮都不能点。
+     */
+    data class FixedCustomerMismatch(val packageCustomer: CustomerRef, val fixed: CustomerRef, val checking: Boolean = false) : EntryDialog
 }
 
 /** 一次性提示（Snackbar）。文字在界面层按语言取，见 ReceivingEntryComponents.kt 的 text()。 */
@@ -142,6 +147,10 @@ sealed interface EntryMessage {
     data object ErrNoPermission : EntryMessage
     data object NotSavedRetry : EntryMessage
     data class DuplicateSerial(val serial: String) : EntryMessage
+    /** 固定客户不一致、员工点「是」，但包裹已有单件。 */
+    data object FixedCustomerLocked : EntryMessage
+    /** 固定客户不一致、员工点「是」，查单件失败。 */
+    data object FixedCheckFailed : EntryMessage
     /** 只放后端错误体里的原文（后端本身是中文的提示，或者没法归类的 400 / 409）；兜底 / 异常文字不能放这里。 */
     data class Text(val value: String) : EntryMessage
 }
@@ -156,6 +165,8 @@ sealed interface EntryEvent {
 }
 
 data class ReceivingEntryUiState(
+    /** 设置里的产品收货固定客户，进入时读一次，本次进入期间不变；null =「全部（自动识别）」。换包裹也保留。 */
+    val fixedCustomer: CustomerRef? = null,
     val label: LabelState = LabelState(),
     val pkg: PackageState = PackageState.Idle,
     /** 横幅预览：只按 Tracking 查，没有「知道了」、不 acknowledge（设计 §6.7 规则 1）。 */
@@ -181,6 +192,10 @@ data class ReceivingEntryUiState(
     val pick: PickState = PickState()
 ) {
     val packageRow: PackageRow? get() = (pkg as? PackageState.Ready)?.pkg
+    /** ③a 提供的页签：固定客户时客户不能改，只剩产品（设置页设计 §3.6）。 */
+    val pickTabs: List<PickTab> get() = if (fixedCustomer != null) listOf(PickTab.Product) else PickTab.entries
+    /** 客户不一致的确认窗口开着：② 不能拍产品。 */
+    val awaitingFixedConfirm: Boolean get() = dialog is EntryDialog.FixedCustomerMismatch
     val packageCustomer: CustomerRef? get() = packageRow?.let { p -> p.customerId?.let { CustomerRef(it, p.customerName.orEmpty()) } }
     val codes: ResolvedCodes get() = resolveProductCodes(photos.mapNotNull { it.recognition }, label.tracking)
     val serial: String? get() = codes.serial

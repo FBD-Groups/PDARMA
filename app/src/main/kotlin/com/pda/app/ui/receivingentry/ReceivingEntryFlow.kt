@@ -1,8 +1,13 @@
 package com.pda.app.ui.receivingentry
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -14,7 +19,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
@@ -57,6 +69,7 @@ fun ReceivingEntryFlow(onExit: () -> Unit, viewModel: ReceivingEntryViewModel = 
         NavHost(navController = nav, startDestination = "label", modifier = Modifier.padding(padding)) {
             composable("label") {
                 LabelCaptureScreen(
+                    fixedCustomer = state.fixedCustomer,
                     onBack = onExit,
                     onCaptured = { file ->
                         viewModel.onLabelCaptured(file)
@@ -144,6 +157,25 @@ private fun EntryDialogs(state: ReceivingEntryUiState, vm: ReceivingEntryViewMod
             // 断网时一直重试也查不到：允许先回 ③，之后再存会被后端的 SN 重复检查兜住。
             dismissButton = { TextButton(onClick = vm::leaveSerialCheck) { Text(s.rcv_backToConfirmLater) } }
         )
+        is EntryDialog.FixedCustomerMismatch -> AlertDialog(
+            // 不能点外面或返回键关掉：必须二选一（设置页设计 §3.5）。
+            onDismissRequest = {},
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            title = { Text(s.rcv_fixedMismatchTitle) },
+            text = { Text(boldNames(s.rcv_fixedMismatchBody(d.packageCustomer.name, d.fixed.name), d.packageCustomer.name, d.fixed.name)) },
+            confirmButton = {
+                Button(onClick = vm::confirmFixedCustomer, enabled = !d.checking) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (d.checking) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(s.rcv_fixedMismatchYes(d.fixed.name))
+                    }
+                }
+            },
+            dismissButton = { TextButton(onClick = vm::rejectFixedCustomer, enabled = !d.checking) { Text(s.rcv_fixedMismatchNo) } }
+        )
         is EntryDialog.NoSerial -> NoSerialDialog(
             dialog = d,
             busy = state.savePhase == SavePhase.Saving,
@@ -152,5 +184,17 @@ private fun EntryDialogs(state: ReceivingEntryUiState, vm: ReceivingEntryViewMod
             onRefresh = vm::refreshUncertain,
             onWithoutReturnOrder = { vm.resaveUncertain(false) }
         )
+    }
+}
+
+/** 把 [text] 里出现的客户名加粗（客户不一致确认里的 B 和 A）。 */
+private fun boldNames(text: String, vararg names: String): AnnotatedString = buildAnnotatedString {
+    append(text)
+    names.filter { it.isNotBlank() }.distinct().forEach { name ->
+        var i = text.indexOf(name)
+        while (i >= 0) {
+            addStyle(SpanStyle(fontWeight = FontWeight.Bold), i, i + name.length)
+            i = text.indexOf(name, i + name.length)
+        }
     }
 }

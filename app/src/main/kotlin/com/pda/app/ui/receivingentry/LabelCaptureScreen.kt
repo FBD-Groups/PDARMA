@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import com.pda.app.data.api.model.CustomerRef
 import com.pda.app.ui.camera.CameraCapture
 import com.pda.app.ui.components.PdaTopBar
 import com.pda.app.ui.i18n.LocalAppStrings
@@ -29,6 +30,7 @@ import java.io.File
 
 @Composable
 fun LabelCaptureScreen(
+    fixedCustomer: CustomerRef?,
     onBack: () -> Unit,
     onCaptured: (File) -> Unit,
     onManual: (String) -> Unit
@@ -46,6 +48,7 @@ fun LabelCaptureScreen(
 
     Column(Modifier.fillMaxSize()) {
         PdaTopBar(title = s.rcv_title, onBack = onBack)
+        FixedCustomerBanner(fixedCustomer)
         StepBar(current = 0)
         CameraCapture(modifier = Modifier.weight(1f).fillMaxWidth(), onPhotoCaptured = onCaptured)
         Column(Modifier.fillMaxWidth().padding(16.dp)) {

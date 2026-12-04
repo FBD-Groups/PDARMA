@@ -28,6 +28,8 @@ fun EntryMessage.text(s: AppStrings): String = when (this) {
     EntryMessage.ErrNoPermission -> s.rcv_errNoPermission
     EntryMessage.NotSavedRetry -> s.rcv_notSavedRetry
     is EntryMessage.DuplicateSerial -> s.rcv_duplicateSerial(serial)
+    EntryMessage.FixedCustomerLocked -> s.rcv_fixedCustomerLocked
+    EntryMessage.FixedCheckFailed -> s.rcv_fixedCheckFailed
     is EntryMessage.Text -> value
 }
 

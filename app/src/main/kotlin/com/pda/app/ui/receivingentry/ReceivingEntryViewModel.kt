@@ -10,6 +10,7 @@ import com.pda.app.data.api.model.CustomerRef
 import com.pda.app.data.api.model.ProductCandidate
 import com.pda.app.data.awaitResult
 import com.pda.app.data.prefs.PendingBatchStore
+import com.pda.app.data.prefs.UserPreferences
 import com.pda.app.data.repository.ReceivingEntryRepository
 import com.pda.app.data.repository.ReceivingRepository
 import com.pda.app.data.session.CustomerDirectory
@@ -22,6 +23,7 @@ import com.pda.app.ui.dockreceiving.wasFedExLongBarcode
 import com.pda.app.ui.receivingentry.logic.ChosenCustomer
 import com.pda.app.ui.receivingentry.logic.ConfirmedAlert
 import com.pda.app.ui.receivingentry.logic.CustomerSource
+import com.pda.app.ui.receivingentry.logic.FixedCustomerCheck
 import com.pda.app.ui.receivingentry.logic.LabelInput
 import com.pda.app.ui.receivingentry.logic.PackageLookup
 import com.pda.app.ui.receivingentry.logic.PackageResolver
@@ -38,6 +40,7 @@ import com.pda.app.ui.receivingentry.logic.UncertainSaveVerifier
 import com.pda.app.ui.receivingentry.logic.UnitDraft
 import com.pda.app.ui.receivingentry.logic.UnitPresence
 import com.pda.app.ui.receivingentry.logic.agreedCandidateCustomer
+import com.pda.app.ui.receivingentry.logic.checkFixedCustomer
 import com.pda.app.ui.receivingentry.logic.codesAfterProductPick
 import com.pda.app.ui.receivingentry.logic.markLineUsed
 import com.pda.app.ui.receivingentry.logic.mergeLabelRecognition
@@ -47,6 +50,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -77,6 +81,7 @@ class ReceivingEntryViewModel @Inject constructor(
     private val productScanner: ProductBarcodeScanner,
     batchStore: PendingBatchStore,
     private val batchCloser: PendingBatchCloser,
+    private val userPreferences: UserPreferences,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -130,9 +135,24 @@ class ReceivingEntryViewModel @Inject constructor(
     private var busyJob: Job? = null
     private val busy: Boolean get() = busyJob?.isActive == true
 
+    /** 设置里的产品收货固定客户；[fixedLoad] 完成后才有值。null =「全部（自动识别）」。 */
+    private var fixedCustomer: CustomerRef? = null
+
+    /**
+     * 进入时读一次固定客户，本次进入期间不变（设置页设计 §3.2）。查 / 建包裹和面单识别都先等它，
+     * 读完之前不会定客户。读失败按「全部」处理。
+     */
+    private val fixedLoad: Deferred<CustomerRef?>
+
     init {
         // 进入收货录入时补关上次没关掉的批次（设计 §6.1 第 6 点）；本次还没建批次，不用排除。
         batchCloser.closeAllInBackground()
+        fixedLoad = viewModelScope.async {
+            val c = attempt("fixedCustomer") { userPreferences.fixedCustomer.first() }
+            fixedCustomer = c
+            _uiState.update { it.copy(fixedCustomer = c) }
+            c
+        }
         loadCustomers()
     }
 
@@ -239,7 +259,10 @@ class ReceivingEntryViewModel @Inject constructor(
                             (dockRepo.analyzeShipping(encoder.compress(file).base64).awaitResult() as? NetworkResult.Success)?.data
                         }
                     }
-                    mergeLabelRecognition(barcode.await(), ai.await(), activeCustomers()) to bytes.await()
+                    // 固定客户时面单识别出的客户不用（设置页设计 §3.3），也就不用为它拉客户列表。
+                    val fixed = fixedLoad.await()
+                    val result = mergeLabelRecognition(barcode.await(), ai.await(), if (fixed == null) activeCustomers() else emptyList())
+                    (if (fixed == null) result else result?.copy(customer = null)) to bytes.await()
                 }
             } finally {
                 file.delete()
@@ -295,8 +318,11 @@ class ReceivingEntryViewModel @Inject constructor(
 
     private suspend fun resolvePackage(input: LabelInput) = applyPackage(resolvePackageState(input))
 
-    private suspend fun resolvePackageState(input: LabelInput): PackageState =
-        when (val r = attempt("resolvePackage") { resolver.resolve(input) }) {
+    /** 设了固定客户：查不到时新建的包裹直接带固定客户（设置页设计 §3.4）。 */
+    private suspend fun resolvePackageState(input: LabelInput): PackageState {
+        val fixed = fixedLoad.await()
+        val effective = if (fixed != null) input.copy(customer = fixed) else input
+        return when (val r = attempt("resolvePackage") { resolver.resolve(effective) }) {
             is PackageLookup.Found -> PackageState.Ready(r.pkg, created = false, isOld = r.isOld, labelPhoto = r.photo)
             is PackageLookup.Created -> PackageState.Ready(r.pkg, created = true, isOld = false, labelPhoto = r.photo)
             is PackageLookup.LookupFailed -> PackageState.LookupFailed(r.message)
@@ -304,17 +330,29 @@ class ReceivingEntryViewModel @Inject constructor(
             // 意外异常：不能停在 Looking，给员工一个能点「重试」的状态（重试总是先重新查）。
             null -> PackageState.LookupFailed("")
         }
+    }
 
     private fun applyPackage(next: PackageState) {
         _uiState.update { it.copy(pkg = next) }
         refreshCustomer()
     }
 
-    /** 包裹已有客户 → 面单 AI → 退货单候选一致的客户（设计 §6.1 第 4 点）。员工改过就不再自动换。 */
+    /**
+     * 包裹已有客户 → 面单 AI → 退货单候选一致的客户（设计 §6.1 第 4 点）。员工改过就不再自动换。
+     * 设了固定客户：只看包裹客户，没有或一致就用固定客户，是别人就弹确认（设置页设计 §3.4）。
+     */
     private fun refreshCustomer() {
         val s = _uiState.value
         if (s.pkg is PackageState.Idle || s.pkg is PackageState.Looking || s.customerChangedByOperator) return
-        val chosen = resolveInitialCustomer(s.packageCustomer, s.label.customer, agreedCandidateCustomer(s.returnOrders.candidates)) ?: return
+        val fixed = fixedCustomer
+        val chosen = if (fixed != null) {
+            when (val c = checkFixedCustomer(s.packageCustomer, fixed)) {
+                is FixedCustomerCheck.Use -> c.chosen
+                is FixedCustomerCheck.Mismatch -> return askFixedMismatch(c.packageCustomer, fixed)
+            }
+        } else {
+            resolveInitialCustomer(s.packageCustomer, s.label.customer, agreedCandidateCustomer(s.returnOrders.candidates)) ?: return
+        }
         if (chosen.customer.id == s.customer?.customer?.id) {
             if (chosen != s.customer) _uiState.update { it.copy(customer = chosen) }
             return
@@ -350,6 +388,61 @@ class ReceivingEntryViewModel @Inject constructor(
         preselectConditionIfUntouched()
     }
 
+    // ───────────────────────── 固定客户不一致 ─────────────────────────
+
+    /** 包裹客户 B ≠ 固定客户 A：清掉客户（不按 B 查产品），弹不能关掉的确认（设置页设计 §3.5）。 */
+    private fun askFixedMismatch(packageCustomer: CustomerRef, fixed: CustomerRef) {
+        if (_uiState.value.dialog is EntryDialog.FixedCustomerMismatch) return
+        if (_uiState.value.customer != null) applyCustomer(null, operatorChanged = false)
+        _uiState.update { it.copy(dialog = EntryDialog.FixedCustomerMismatch(packageCustomer, fixed)) }
+    }
+
+    /**
+     * 「是，改成 A」：本次已存过或包裹已有单件就改不了；确定没有单件才把客户换成 A，并记为员工主动改，
+     * 保存时按现有流程写回（写回前 [SaveCoordinator] 还会再查一次单件）。查询失败按改不了处理。
+     */
+    fun confirmFixedCustomer() {
+        val s = _uiState.value
+        val d = s.dialog as? EntryDialog.FixedCustomerMismatch ?: return
+        if (d.checking) return
+        val row = s.packageRow ?: return abandonPackage(EntryMessage.FixedCheckFailed)
+        if (s.savedOnPackage > 0) return abandonPackage(EntryMessage.FixedCustomerLocked)
+        val checking = d.copy(checking = true)
+        _uiState.update { it.copy(dialog = checking) }
+        val gen = generation
+        launchForPackage("fixedCustomerPresence") {
+            val p = attempt("presence") {
+                PackageUnits.presence(entryRepo, warehouseId, row.trackingNumber, row.receivingItemId)
+            } ?: UnitPresence.Unknown
+            val now = _uiState.value
+            if (isStale(gen) || now.dialog != checking || now.packageRow?.receivingItemId != row.receivingItemId) {
+                Log.i(TAG, "fixedCustomerPresence: stale result dropped")
+                return@launchForPackage
+            }
+            when (p) {
+                UnitPresence.NoUnits -> {
+                    _uiState.update { it.copy(dialog = null) }
+                    applyCustomer(ChosenCustomer(d.fixed, CustomerSource.Fixed), operatorChanged = true)
+                }
+                UnitPresence.HasUnits -> abandonPackage(EntryMessage.FixedCustomerLocked)
+                UnitPresence.Unknown -> abandonPackage(EntryMessage.FixedCheckFailed)
+            }
+        }
+    }
+
+    /** 「不是，不收」：放弃这个包裹回到 ①，等同于换包裹；本次建的批次不受影响。 */
+    fun rejectFixedCustomer() {
+        val d = _uiState.value.dialog as? EntryDialog.FixedCustomerMismatch ?: return
+        if (d.checking) return
+        abandonPackage(null)
+    }
+
+    private fun abandonPackage(m: EntryMessage?) {
+        resetForNewPackage()
+        emit(EntryEvent.GoLabel)
+        m?.let(::message)
+    }
+
     // ───────────────────────── ② 照片 ─────────────────────────
 
     fun setCategory(category: PhotoCategory) = _uiState.update { it.copy(category = category) }
@@ -357,7 +450,8 @@ class ReceivingEntryViewModel @Inject constructor(
     /** 相机或相册来的一张照片：立即后台上传；产品类再做条码 + AI 识别（设计 §6.2）。 */
     fun onPhotoCaptured(file: File) {
         val s = _uiState.value
-        if (s.photos.size >= MAX_PHOTOS) {
+        // 客户不一致还没确认：不能先拍产品（设置页设计 §3.5）。
+        if (s.photos.size >= MAX_PHOTOS || s.awaitingFixedConfirm) {
             file.delete()
             return
         }
@@ -478,8 +572,12 @@ class ReceivingEntryViewModel @Inject constructor(
 
     // ───────────────────────── ③a 补选 ─────────────────────────
 
-    /** 打开 ③a：判断客户能不能改；在产品标签就加载产品列表。 */
+    /** 打开 ③a：判断客户能不能改；在产品标签就加载产品列表。固定客户时没有客户标签，直接进产品。 */
     fun openPick(tab: PickTab) {
+        if (fixedCustomer != null) {
+            onPickTab(PickTab.Product)
+            return
+        }
         checkCustomerLock()
         onPickTab(tab)
     }
@@ -537,7 +635,7 @@ class ReceivingEntryViewModel @Inject constructor(
     /** 选客户：只在允许改时生效；保存时写回包裹（设计 §6.5 第 2 步）。 */
     fun pickCustomer(c: ActiveCustomer) {
         val s = _uiState.value
-        if (s.pick.customerLock != CustomerLock.Allowed || c.id == s.customer?.customer?.id) return
+        if (fixedCustomer != null || s.pick.customerLock != CustomerLock.Allowed || c.id == s.customer?.customer?.id) return
         applyCustomer(ChosenCustomer(CustomerRef(c.id, c.name), CustomerSource.Operator), operatorChanged = true)
     }
 
@@ -599,10 +697,21 @@ class ReceivingEntryViewModel @Inject constructor(
             is SaveStep.CustomerConflict -> {
                 setPhase(SavePhase.Idle)
                 _uiState.update { it.copy(pkg = it.pkg.withCustomer(step.customer)) }
+                val fixed = fixedCustomer
+                if (fixed != null && step.customer.id != fixed.id) {
+                    // 固定客户下不能改用别人的客户：和查到包裹时一样问员工（设置页设计 §3.5）。
+                    askFixedMismatch(step.customer, fixed)
+                    return
+                }
                 applyCustomer(ChosenCustomer(step.customer, CustomerSource.Package), operatorChanged = false)
                 message(EntryMessage.CustomerConflict(step.customer.name))
             }
             is SaveStep.CustomerChangeBlocked -> {
+                if (fixedCustomer != null) {
+                    // 改不回固定客户，也不能退回数据库里别人的客户：提示后按「不收」处理（设置页设计 §3.5）。
+                    abandonPackage(EntryMessage.CustomerChangeBlocked)
+                    return
+                }
                 _uiState.update { it.copy(savePhase = SavePhase.Idle, pick = it.pick.copy(customerLock = CustomerLock.Locked)) }
                 // 员工选的客户留着只会每次保存都被拦：退回数据库里的客户（和客户冲突一样），没有就清掉。
                 val db = step.dbCustomer
@@ -685,7 +794,9 @@ class ReceivingEntryViewModel @Inject constructor(
     private fun handleFailure(f: SaveFailure) {
         when (f) {
             is SaveFailure.DuplicateSerial -> message(EntryMessage.DuplicateSerial(_uiState.value.serial.orEmpty()))
-            SaveFailure.NoCustomer -> openPickFor(PickTab.Customer, EntryMessage.ErrNoCustomer)
+            // 固定客户下不会缺客户；万一出现按服务器错误提示，不打开客户标签（设置页设计 §3.6）。
+            SaveFailure.NoCustomer ->
+                if (fixedCustomer != null) message(EntryMessage.ErrServer) else openPickFor(PickTab.Customer, EntryMessage.ErrNoCustomer)
             SaveFailure.ProductNotFound -> openPickFor(PickTab.Product, EntryMessage.ErrProductNotFound)
             SaveFailure.ProductAmbiguous -> openPickFor(PickTab.Product, EntryMessage.ErrProductAmbiguous)
             SaveFailure.NoProductCode -> openPickFor(PickTab.Product, EntryMessage.ErrNoCode)
@@ -916,7 +1027,7 @@ class ReceivingEntryViewModel @Inject constructor(
         knownUnitIds = emptySet()
         val phase = if (busy) _uiState.value.savePhase else SavePhase.Idle
         val files = _uiState.value.photos.map { it.file }
-        _uiState.value = ReceivingEntryUiState(savePhase = phase)
+        _uiState.value = ReceivingEntryUiState(fixedCustomer = fixedCustomer, savePhase = phase)
         files.forEach { it.delete() }
     }
 

@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -44,7 +45,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.pda.app.data.api.model.CustomerRef
 import com.pda.app.data.api.model.ReceivingAlertInfo
 import com.pda.app.ui.i18n.LocalAppStrings
 import com.pda.app.ui.receivingentry.logic.AlertPrompt
@@ -52,6 +55,34 @@ import com.pda.app.ui.receivingentry.logic.AlertRole
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+
+/**
+ * 固定客户色条：顶栏下面通栏显示「固定客户：A」，只显示、不能点（设置页设计 §3.1）。
+ * [customer] 为 null（「全部」）时什么都不画。
+ */
+@Composable
+fun FixedCustomerBanner(customer: CustomerRef?) {
+    if (customer == null) return
+    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Default.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                LocalAppStrings.current.rcv_fixedCustomerBanner(customer.name),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
 
 /** ① ② ③ 步骤条。[current] 从 0 开始。 */
 @Composable

@@ -24,7 +24,10 @@ data class LabelInput(
     val tracking: String,
     /** normalizeCarrier 之后的值，猜不出为空字符串（建包裹时填 Other）。 */
     val carrier: String,
-    /** 只有识别到非空 customerId 才算（设计 §6.1 第 1 点）。 */
+    /**
+     * 只有识别到非空 customerId 才算（设计 §6.1 第 1 点）。设了固定客户时由 ViewModel 换成固定客户，
+     * 新建包裹的请求就带着它（设置页设计 §3.4）。
+     */
     val customer: CustomerRef?,
     /** Barcode / AI / Manual。 */
     val source: String,

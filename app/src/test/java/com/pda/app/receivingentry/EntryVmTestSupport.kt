@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.pda.app.InMemoryUserPreferences
 import com.pda.app.data.NetworkResult
 import com.pda.app.data.api.CustomerApiService
 import com.pda.app.data.api.model.ActiveCustomer
@@ -83,8 +84,12 @@ class FakeCustomers : CustomerRepository(throwingProxy<CustomerApiService>()) {
     override fun getActiveCustomers(): Flow<NetworkResult<List<ActiveCustomer>>> = result(NetworkResult.Success(list))
 }
 
-/** 搭一个收货录入 ViewModel：仓库 9，默认查到 Pecron 的已有包裹（id 3，O），客户 Pecron 有三个状况选项。 */
-class EntryHarness(dispatcher: CoroutineDispatcher) {
+/**
+ * 搭一个收货录入 ViewModel：仓库 9，默认查到 Pecron 的已有包裹（id 3，O），客户 Pecron 有三个状况选项。
+ * [fixedCustomer]：设置里的产品收货固定客户，null =「全部」。
+ */
+class EntryHarness(dispatcher: CoroutineDispatcher, fixedCustomer: CustomerRef? = null) {
+    val prefs = InMemoryUserPreferences(fixedCustomer)
     val entry = FakeEntryRepo().apply {
         packagesResult = NetworkResult.Success(listOf(pkgRow()))
         conditionsResult = NetworkResult.Success(CONDITIONS)
@@ -101,7 +106,7 @@ class EntryHarness(dispatcher: CoroutineDispatcher) {
     val closer = PendingBatchCloser(store, dock, dispatcher)
 
     fun vm() = ReceivingEntryViewModel(
-        entry, dock, directory, encoder, decoder, scanner, store, closer,
+        entry, dock, directory, encoder, decoder, scanner, store, closer, prefs,
         SavedStateHandle(mapOf("warehouseId" to "9"))
     )
 
