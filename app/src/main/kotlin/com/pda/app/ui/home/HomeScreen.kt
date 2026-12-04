@@ -310,7 +310,8 @@ private fun TodayCard(today: TodayStats, enabled: Boolean, onClick: () -> Unit) 
                 )
                 is TodayStats.Ready -> Row(modifier = Modifier.fillMaxWidth()) {
                     TodayFigure(strings.stats_items, today.receiving.toString(), Modifier.weight(1f))
-                    TodayFigure(strings.stats_packages, today.dock.toString(), Modifier.weight(1f))                }
+                    TodayFigure(strings.stats_packages, today.dock.toString(), Modifier.weight(1f))
+                }
                 TodayStats.Hidden -> Unit
             }
         }

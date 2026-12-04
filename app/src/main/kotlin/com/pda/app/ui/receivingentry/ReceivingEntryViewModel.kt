@@ -618,10 +618,15 @@ class ReceivingEntryViewModel @Inject constructor(
             }
             is SaveStep.Uncertain -> startVerification(step.pending)
             is SaveStep.Error -> {
-                // 原文可能是英文或异常信息（比如 UnknownHostException），只记日志，界面统一显示中文提示。
-                Log.w(TAG, "save step error: ${step.message}")
+                // 原文可能是英文或异常信息（比如 UnknownHostException），只记日志，界面按状态码显示中文提示。
+                Log.w(TAG, "save step error: ${step.code} ${step.message}")
                 setPhase(SavePhase.Idle)
-                message(EntryMessage.ErrServer)
+                when (step.code) {
+                    null, 0 -> message(EntryMessage.ErrNetwork)   // 没拿到响应：断网 / 超时
+                    401 -> Unit                                   // AuthInterceptor 已经 expire()，会跳回登录页
+                    403 -> message(EntryMessage.ErrNoPermission)
+                    else -> message(EntryMessage.ErrServer)
+                }
             }
         }
     }

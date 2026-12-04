@@ -37,11 +37,14 @@ private object BackendText {
 fun isDuplicateSerialMessage(message: String): Boolean =
     message.startsWith("SN ") && message.contains("已在本包裹录入")
 
+/** 后端中英文混用；只有中文原文才能直接给员工看，英文的（比如字段超长）按服务器错误提示。 */
+private fun hasChinese(m: String) = m.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+
 private fun isPackageGone(m: String) = m.startsWith(BackendText.VOIDED) || m.startsWith(BackendText.ITEM_NOT_FOUND)
 
 /**
  * @param fromServer message 是不是后端错误体里的原文。兜底 / 异常文字（可能是英文、异常信息）不给员工看，
- * 按状态码换成中文提示：0 → 网络，403 → 没权限，其他 → 服务器错误。
+ * 按状态码换成中文提示：0 → 网络，403 → 没权限，其他 → 服务器错误。后端原文不含中文时同样按状态码。
  */
 fun classifySaveFailure(code: Int, message: String, fromServer: Boolean = true): SaveFailure {
     val m = message.trim()
@@ -55,7 +58,7 @@ fun classifySaveFailure(code: Int, message: String, fromServer: Boolean = true):
         m.startsWith(BackendText.ACCESSORIES) -> SaveFailure.AccessoriesUnconfirmed
         isPackageGone(m) -> SaveFailure.PackageGone
         code == 500 -> SaveFailure.ServerError
-        fromServer && m.isNotEmpty() && (code == 400 || code == 409) -> SaveFailure.Other(m)
+        fromServer && hasChinese(m) && (code == 400 || code == 409) -> SaveFailure.Other(m)
         code == 0 -> SaveFailure.Network
         code == 403 -> SaveFailure.NoPermission
         else -> SaveFailure.ServerError

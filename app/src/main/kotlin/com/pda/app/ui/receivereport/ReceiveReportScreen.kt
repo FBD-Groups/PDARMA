@@ -30,7 +30,6 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +41,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pda.app.data.api.model.ReceivedBatch
 import com.pda.app.data.api.model.RecentEntry
@@ -70,9 +71,9 @@ fun ReceiveReportScreen(
     val strings = LocalAppStrings.current
     val locale = LocalAppLanguage.current.locale
 
-    // 每次进入本页（含从批次详情返回）只刷新当前页签；已有列表时静默刷新避免闪屏。
-    // 转屏也会重跑这里：码头收货照常静默刷新；产品收货 30 秒内加载过就不刷新，刷新时也保留已加载的页。
-    LaunchedEffect(Unit) { viewModel.onEnter() }
+    // 每次进入本页（含从批次详情返回、熄屏后回到前台）只刷新当前页签；已有列表时静默刷新避免闪屏。
+    // 转屏也会触发：码头收货照常静默刷新；产品收货 30 秒内加载过就不刷新，刷新时也保留已加载的页。
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onEnter() }
 
     // 放在页签切换之外：切页签再切回来各自的滚动位置还在（rememberLazyListState 可存档，转屏也保留）
     val dockListState = rememberLazyListState()

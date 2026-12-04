@@ -22,7 +22,7 @@ sealed interface SaveStep {
     /** 结果不确定，进核对窗口（[UncertainSaveVerifier]）。 */
     data class Uncertain(val pending: UncertainSave) : SaveStep
     /** 读 / 写包裹失败等，保存还没发出去。 */
-    data class Error(val message: String) : SaveStep
+    data class Error(val message: String, val code: Int? = null) : SaveStep
 }
 
 /** 「结果不确定」的上下文。lastRequestHadReturnOrder：超时的那次请求本身有没有带退货单行（设计 §6.5）。 */
@@ -69,7 +69,7 @@ class SaveCoordinator(
         var pkg = when (val r = repo.getPackage(draft.receivingItemId).awaitResult()) {
             is NetworkResult.Success -> r.data
             is NetworkResult.Error ->
-                return if (r.code == 404) SaveStep.Failed(SaveFailure.PackageGone) else SaveStep.Error(r.message)
+                return if (r.code == 404) SaveStep.Failed(SaveFailure.PackageGone) else SaveStep.Error(r.message, r.code)
             NetworkResult.Loading -> return SaveStep.Error("")
         }
         // 包裹已作废：任何写回之前就停下，交给 ViewModel 换包裹。
@@ -89,11 +89,11 @@ class SaveCoordinator(
                     ) return SaveStep.CustomerChangeBlocked(pkg.customerRef())
                 }
                 (repo.updatePackageCustomer(pkg, target).awaitResult() as? NetworkResult.Error)
-                    ?.let { return SaveStep.Error(it.message) }
+                    ?.let { return SaveStep.Error(it.message, it.code) }
                 // PUT 没有并发控制：写完再读一次，被别人改了就改用读到的（设计 §6.5）。
                 pkg = when (val again = repo.getPackage(draft.receivingItemId).awaitResult()) {
                     is NetworkResult.Success -> again.data
-                    is NetworkResult.Error -> return SaveStep.Error(again.message)
+                    is NetworkResult.Error -> return SaveStep.Error(again.message, again.code)
                     NetworkResult.Loading -> return SaveStep.Error("")
                 }
                 val now = pkg.customerRef()

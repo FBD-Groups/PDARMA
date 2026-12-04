@@ -138,15 +138,17 @@ class SaveCoordinatorTest {
     @Test
     fun `no return order means a 409 is not retried`() = runTest {
         repo.packageDetails += pkg()
-        repo.saveResults += SaveResponse.Rejected(409, "Conflict")
-        assertEquals(SaveStep.Failed(SaveFailure.Other("Conflict")), coordinator.save(draft(ro = null), emptySet(), false))
+        repo.saveResults += SaveResponse.Rejected(409, "退货单已结单，禁止匹配。")
+        assertEquals(SaveStep.Failed(SaveFailure.Other("退货单已结单，禁止匹配。")), coordinator.save(draft(ro = null), emptySet(), false))
         assertEquals(1, repo.saveRequests.size)
     }
 
     @Test
     fun `package load failure is an error`() = runTest {
         repo.packageDetails += NetworkResult.Error("offline")
-        assertEquals(SaveStep.Error("offline"), coordinator.save(draft(), emptySet(), false))
+        assertEquals(SaveStep.Error("offline", null), coordinator.save(draft(), emptySet(), false))
+        repo.packageDetails += NetworkResult.Error("No permission", 403)
+        assertEquals(SaveStep.Error("No permission", 403), coordinator.save(draft(), emptySet(), false))
     }
 
     @Test

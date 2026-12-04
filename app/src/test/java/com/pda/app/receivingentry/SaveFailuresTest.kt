@@ -41,6 +41,8 @@ class SaveFailuresTest {
         assertEquals(SaveFailure.NoPermission, classifySaveFailure(403, "Forbidden"))
         assertEquals(SaveFailure.ServerError, classifySaveFailure(422, "Unprocessable"))
         assertEquals(SaveFailure.ServerError, classifySaveFailure(409, "   "))
+        // 后端英文原文（没有固定开头可认）：不原样显示。
+        assertEquals(SaveFailure.ServerError, classifySaveFailure(400, "Field(s) too long: ReturnType (max 100)"))
         // 固定开头的后端文字照样识别；401 永远是会话过期。
         assertEquals(SaveFailure.SessionExpired, classifySaveFailure(401, "Save failed (401)", fromServer = false))
     }

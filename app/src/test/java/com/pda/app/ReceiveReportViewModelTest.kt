@@ -550,6 +550,50 @@ class ReceiveReportViewModelTest {
     }
 
     @Test
+    fun `a 403 on load more shows no permission`() = runTest(dispatcher) {
+        statsRepo.detailsAnswer = { NetworkResult.Success(RecentEntryPage(300, entries(1, pageSize))) }
+        val vm = productVm()
+        statsRepo.detailsAnswer = { NetworkResult.Error("No permission, contact your administrator", 403) }
+
+        vm.loadMoreProducts()
+        advanceUntilIdle()
+        assertEquals(ProductReceivingUiState.NoPermission, vm.productState.value)
+    }
+
+    @Test
+    fun `a silent refresh after midnight replaces the list with the new day's window`() = runTest(dispatcher) {
+        serve(entries(1, pageSize) + entries(2, 100))
+        val vm = productVm()
+        vm.loadMoreProducts()
+        advanceUntilIdle()
+        assertEquals(300, vm.productSuccess().days.single().entries.size)
+
+        clock.now = Instant.parse("2026-12-04T00:05:00Z")
+        vm.onEnter()
+        advanceUntilIdle()
+        val call = statsRepo.detailsCalls.last()
+        assertEquals(1, call.page)
+        assertEquals(TODAY.plusDays(1), call.to)
+        assertEquals(TODAY.minusDays(1), call.from)
+        // 跨天不合并：收回到第一页，后面的页重新翻
+        val refreshed = vm.productSuccess()
+        assertEquals(200, refreshed.days.single().entries.size)
+        assertTrue(refreshed.hasMore)
+    }
+
+    @Test
+    fun `a silent refresh that fails after midnight drops the stale list`() = runTest(dispatcher) {
+        statsRepo.detailsAnswer = { NetworkResult.Success(RecentEntryPage(1, entries(1, 1))) }
+        val vm = productVm()
+        statsRepo.detailsAnswer = { NetworkResult.Error("boom", 500) }
+
+        clock.now = Instant.parse("2026-12-04T00:05:00Z")
+        vm.onEnter()
+        advanceUntilIdle()
+        assertEquals(ProductReceivingUiState.Error, vm.productState.value)
+    }
+
+    @Test
     fun `no entries shows empty`() = runTest(dispatcher) {
         val vm = productVm()
         assertEquals(ProductReceivingUiState.Empty, vm.productState.value)

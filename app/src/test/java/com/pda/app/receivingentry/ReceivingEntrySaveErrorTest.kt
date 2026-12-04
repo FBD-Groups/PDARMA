@@ -8,6 +8,7 @@ import com.pda.app.ui.receivingentry.SavePhase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -27,18 +28,32 @@ class ReceivingEntrySaveErrorTest {
     @After fun tearDown() = Dispatchers.resetMain()
 
     @Test
-    fun `raw error text before submitting is shown as the localized server error`() = runTest {
+    fun `no response before submitting is shown as the localized network error`() = runTest {
+        assertPreSubmitError(NetworkResult.Error("Unable to resolve host \"fbd.shipswithus.com\""), EntryMessage.ErrNetwork)
+    }
+
+    @Test
+    fun `server error text before submitting is shown as the localized server error`() = runTest {
+        assertPreSubmitError(NetworkResult.Error("Internal Server Error", 500), EntryMessage.ErrServer)
+    }
+
+    @Test
+    fun `403 before submitting is shown as no permission`() = runTest {
+        assertPreSubmitError(NetworkResult.Error("No permission", 403), EntryMessage.ErrNoPermission)
+    }
+
+    private fun TestScope.assertPreSubmitError(packageLoad: NetworkResult.Error, expected: EntryMessage) {
         h.entry.matchResult = NetworkResult.Success(listOf(A1))
         val vm = readyVm(h)
         shoot(h, vm, upcCode())
         vm.selectCondition("New")
-        h.entry.packageDetails += NetworkResult.Error("Unable to resolve host \"fbd.shipswithus.com\"")
+        h.entry.packageDetails += packageLoad
         val events = collectEvents(vm)
 
         vm.save(NextAction.NextUnit)
         advanceUntilIdle()
 
-        assertEquals(listOf(EntryEvent.Message(EntryMessage.ErrServer)), events)
+        assertEquals(listOf(EntryEvent.Message(expected)), events)
         assertEquals(SavePhase.Idle, vm.uiState.value.savePhase)
         assertTrue(h.entry.saveRequests.isEmpty())
     }
