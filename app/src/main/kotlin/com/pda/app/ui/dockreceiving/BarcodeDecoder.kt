@@ -69,4 +69,8 @@ abstract class BarcodeDecoderModule {
     @Binds
     @Singleton
     abstract fun bindBarcodeDecoder(impl: MlKitBarcodeDecoder): BarcodeDecoder
+
+    @Binds
+    @Singleton
+    abstract fun bindProductBarcodeScanner(impl: MlKitBarcodeDecoder): com.pda.app.ui.receivingentry.ProductBarcodeScanner
 }
