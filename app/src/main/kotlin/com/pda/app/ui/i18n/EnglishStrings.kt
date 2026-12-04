@@ -26,6 +26,7 @@ object EnglishStrings : AppStrings {
     override val home_dockReceive = "Dock Receive"
     override val home_receiveReport = "Receiving Details"
     override val home_logout = "Logout"
+    override val home_settings = "Settings"
 
     override val dock_title = "Dock Receive"
     override fun dock_batchTitle(number: String) = "Batch $number"
@@ -231,4 +232,20 @@ object EnglishStrings : AppStrings {
     override val stats_loadFailed = "Failed to load"
     override val stats_tapBar = "Tap a bar to see the count"
     override fun stats_barValue(label: String, count: Int) = "$label: $count units"
+
+    override val settings_title = "Settings"
+    override val settings_fixedCustomer = "Product receiving customer"
+    override val settings_customerAll = "All (auto-detect)"
+    override val settings_searchCustomer = "Search customers"
+    override val settings_customerLoadFailed = "Could not load customers"
+    override val settings_language = "Language"
+    override val settings_fixedCustomerNote = "The fixed customer only affects product receiving. It stays in effect until you change it back to \"All\" here."
+
+    override fun rcv_fixedCustomerBanner(name: String) = "Fixed customer: $name"
+    override val rcv_fixedMismatchTitle = "Customer mismatch"
+    override fun rcv_fixedMismatchBody(pkg: String, fixed: String) = "In the system this package belongs to $pkg, but the fixed customer is $fixed. Is this $fixed's shipment?"
+    override fun rcv_fixedMismatchYes(fixed: String) = "Yes, change to $fixed"
+    override val rcv_fixedMismatchNo = "No, don't receive"
+    override val rcv_fixedCustomerLocked = "This package already has received units, so its customer can't be changed. Please handle it on the web."
+    override val rcv_fixedCheckFailed = "Query failed. Please try again."
 }

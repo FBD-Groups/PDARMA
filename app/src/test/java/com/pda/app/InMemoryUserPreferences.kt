@@ -1,0 +1,41 @@
+package com.pda.app
+
+import com.pda.app.data.api.model.CustomerRef
+import com.pda.app.data.prefs.UserPreferences
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+
+/** 内存版 UserPreferences：设置页、产品收货的测试共用。只有语言和固定客户会变。 */
+class InMemoryUserPreferences(
+    fixedCustomer: CustomerRef? = null,
+    appLanguage: String? = null
+) : UserPreferences {
+    val fixed = MutableStateFlow(fixedCustomer)
+    val language = MutableStateFlow(appLanguage)
+    /** 每次 setFixedCustomer 的参数，按顺序。 */
+    val fixedWrites = mutableListOf<CustomerRef?>()
+    /** 不为 null 时，读固定客户会抛出它（模拟 DataStore 读失败）。 */
+    var fixedReadError: Exception? = null
+
+    override val lastUsername: Flow<String?> = MutableStateFlow(null)
+    override val lastPassword: Flow<String?> = MutableStateFlow(null)
+    override val rememberUsername: Flow<Boolean> = MutableStateFlow(true)
+    override val selectedWarehouseId: Flow<Int?> = MutableStateFlow(null)
+    override val dockInputMethod: Flow<String?> = MutableStateFlow(null)
+    override val appLanguage: Flow<String?> = language
+    override val fixedCustomer: Flow<CustomerRef?> = flow {
+        fixedReadError?.let { throw it }
+        emitAll(fixed)
+    }
+
+    override suspend fun saveLoginCredentials(username: String, password: String, remember: Boolean) {}
+    override suspend fun setSelectedWarehouseId(id: Int) {}
+    override suspend fun setDockInputMethod(name: String) {}
+    override suspend fun setAppLanguage(name: String) { language.value = name }
+    override suspend fun setFixedCustomer(customer: CustomerRef?) {
+        fixedWrites += customer
+        fixed.value = customer
+    }
+}

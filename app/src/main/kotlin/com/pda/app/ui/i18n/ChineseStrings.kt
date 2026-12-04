@@ -26,6 +26,7 @@ object ChineseStrings : AppStrings {
     override val home_dockReceive = "Dock 收货"
     override val home_receiveReport = "收货明细"
     override val home_logout = "退出登录"
+    override val home_settings = "设置"
 
     override val dock_title = "Dock 收货"
     override fun dock_batchTitle(number: String) = "批次 $number"
@@ -230,4 +231,20 @@ object ChineseStrings : AppStrings {
     override val stats_loadFailed = "加载失败"
     override val stats_tapBar = "点柱子看数量"
     override fun stats_barValue(label: String, count: Int) = "$label：$count 件"
+
+    override val settings_title = "设置"
+    override val settings_fixedCustomer = "产品收货客户"
+    override val settings_customerAll = "全部（自动识别）"
+    override val settings_searchCustomer = "搜索客户"
+    override val settings_customerLoadFailed = "客户列表加载失败"
+    override val settings_language = "语言"
+    override val settings_fixedCustomerNote = "固定客户只影响产品收货。设好后一直有效，回到这里改成『全部』才恢复自动识别。"
+
+    override fun rcv_fixedCustomerBanner(name: String) = "固定客户：$name"
+    override val rcv_fixedMismatchTitle = "客户不一致"
+    override fun rcv_fixedMismatchBody(pkg: String, fixed: String) = "这个包裹在系统里是 $pkg 的，当前固定客户是 $fixed。这是 $fixed 的货吗？"
+    override fun rcv_fixedMismatchYes(fixed: String) = "是，改成 $fixed"
+    override val rcv_fixedMismatchNo = "不是，不收"
+    override val rcv_fixedCustomerLocked = "这个包裹已有收货单件，客户改不了，请到网页端处理"
+    override val rcv_fixedCheckFailed = "查询失败，请重试"
 }

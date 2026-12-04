@@ -54,6 +54,8 @@ private class HomeTestPrefs : UserPreferences {
     override suspend fun setSelectedWarehouseId(id: Int) {}
     override suspend fun setDockInputMethod(name: String) {}
     override suspend fun setAppLanguage(name: String) {}
+    override val fixedCustomer = flowOf<com.pda.app.data.api.model.CustomerRef?>(null)
+    override suspend fun setFixedCustomer(customer: com.pda.app.data.api.model.CustomerRef?) {}
 }
 
 private class HomeTestClock(var now: Instant) : Clock() {

@@ -40,6 +40,7 @@ interface AppStrings {
     val home_dockReceive: String
     val home_receiveReport: String
     val home_logout: String          // contentDescription
+    val home_settings: String        // contentDescription
 
     // ── Dock Receiving ────────────────────────────────────────────────────────
     val dock_title: String
@@ -245,4 +246,23 @@ interface AppStrings {
     val stats_loadFailed: String
     val stats_tapBar: String
     fun stats_barValue(label: String, count: Int): String
+
+    // ── 设置（设置页设计 §4） ──
+    val settings_title: String
+    val settings_fixedCustomer: String
+    val settings_customerAll: String
+    val settings_searchCustomer: String
+    val settings_customerLoadFailed: String
+    val settings_language: String
+    val settings_fixedCustomerNote: String
+
+    // ── 产品收货：固定客户 ──
+    fun rcv_fixedCustomerBanner(name: String): String
+    val rcv_fixedMismatchTitle: String
+    fun rcv_fixedMismatchBody(pkg: String, fixed: String): String
+    fun rcv_fixedMismatchYes(fixed: String): String
+    val rcv_fixedMismatchNo: String
+    val rcv_fixedCustomerLocked: String
+    /** 「是，改成 A」时查单件失败。 */
+    val rcv_fixedCheckFailed: String
 }

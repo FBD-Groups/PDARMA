@@ -132,6 +132,8 @@ private class FakeUserPreferences(private var inputMethod: String? = null) : Use
     override suspend fun setSelectedWarehouseId(id: Int) {}
     override suspend fun setDockInputMethod(name: String) { inputMethod = name }
     override suspend fun setAppLanguage(name: String) {}
+    override val fixedCustomer = flowOf<com.pda.app.data.api.model.CustomerRef?>(null)
+    override suspend fun setFixedCustomer(customer: com.pda.app.data.api.model.CustomerRef?) {}
 }
 
 private fun vm(

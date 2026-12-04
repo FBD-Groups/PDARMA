@@ -32,6 +32,7 @@ import com.pda.app.ui.i18n.LocalAppStrings
 import com.pda.app.ui.receivereport.ReceiveReportScreen
 import com.pda.app.ui.login.LoginScreen
 import com.pda.app.ui.mystats.MyStatsScreen
+import com.pda.app.ui.settings.SettingsScreen
 import com.pda.app.ui.theme.PdaTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -100,8 +101,14 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onNavigateToMyStats = { warehouseId ->
                                     navController.navigate("my-stats/$warehouseId")
+                                },
+                                onNavigateToSettings = {
+                                    navController.navigate("settings") { launchSingleTop = true }
                                 }
                             )
+                        }
+                        composable("settings") {
+                            SettingsScreen(onBack = { navController.popBackStack() })
                         }
                         composable(
                             route = "dock-receiving/{warehouseId}",

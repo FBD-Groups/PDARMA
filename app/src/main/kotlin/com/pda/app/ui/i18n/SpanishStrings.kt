@@ -26,6 +26,7 @@ object SpanishStrings : AppStrings {
     override val home_dockReceive = "Recepción en muelle"
     override val home_receiveReport = "Detalle de recepción"
     override val home_logout = "Cerrar sesión"
+    override val home_settings = "Ajustes"
 
     override val dock_title = "Recepción en muelle"
     override fun dock_batchTitle(number: String) = "Lote $number"
@@ -231,4 +232,20 @@ object SpanishStrings : AppStrings {
     override val stats_loadFailed = "Error al cargar"
     override val stats_tapBar = "Toca una barra para ver la cantidad"
     override fun stats_barValue(label: String, count: Int) = "$label: $count unidades"
+
+    override val settings_title = "Ajustes"
+    override val settings_fixedCustomer = "Cliente de recepción de productos"
+    override val settings_customerAll = "Todos (detección automática)"
+    override val settings_searchCustomer = "Buscar cliente"
+    override val settings_customerLoadFailed = "No se pudo cargar la lista de clientes"
+    override val settings_language = "Idioma"
+    override val settings_fixedCustomerNote = "El cliente fijo solo afecta a la recepción de productos. Sigue vigente hasta que vuelva a elegir «Todos» aquí."
+
+    override fun rcv_fixedCustomerBanner(name: String) = "Cliente fijo: $name"
+    override val rcv_fixedMismatchTitle = "El cliente no coincide"
+    override fun rcv_fixedMismatchBody(pkg: String, fixed: String) = "En el sistema este paquete es de $pkg, pero el cliente fijo es $fixed. ¿Es mercancía de $fixed?"
+    override fun rcv_fixedMismatchYes(fixed: String) = "Sí, cambiar a $fixed"
+    override val rcv_fixedMismatchNo = "No, no recibir"
+    override val rcv_fixedCustomerLocked = "Este paquete ya tiene unidades recibidas; no se puede cambiar el cliente. Resuélvalo en la web."
+    override val rcv_fixedCheckFailed = "La consulta falló. Inténtelo de nuevo."
 }

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.MoveToInbox
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -62,6 +63,7 @@ fun HomeScreen(
     onNavigateToReceiveReport: (Int) -> Unit,
     onNavigateToReceivingEntry: (Int) -> Unit,
     onNavigateToMyStats: (Int) -> Unit,
+    onNavigateToSettings: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -149,6 +151,14 @@ fun HomeScreen(
                         maxLines = 1
                     )
                     Spacer(modifier = Modifier.width(4.dp))
+                    IconButton(onClick = onNavigateToSettings, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = strings.home_settings,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                     IconButton(
                         onClick = {
                             viewModel.logout()
