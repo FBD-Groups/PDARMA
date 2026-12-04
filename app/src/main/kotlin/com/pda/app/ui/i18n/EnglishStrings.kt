@@ -23,7 +23,7 @@ object EnglishStrings : AppStrings {
     override val home_selectWarehouseFirst = "Please select a warehouse first"
     override val home_noWarehouses = "No warehouses available"
     override val home_dockReceive = "Dock Receive"
-    override val home_receiveReport = "Receive Report"
+    override val home_receiveReport = "Receiving Details"
     override val home_logout = "Logout"
 
     override val dock_title = "Dock Receive"
@@ -77,11 +77,17 @@ object EnglishStrings : AppStrings {
     override fun batch_voidConfirmBody(tracking: String) =
         "Void tracking $tracking? This cannot be undone."
 
-    override val report_title = "Receive Report"
+    override val report_title = "Receiving Details"
     override val report_empty = "No receipts in the last 3 days"
     override val report_today = "Today"
     override val report_yesterday = "Yesterday"
     override fun report_daySummary(batches: Int, items: Int) = "$batches batches · $items items"
+    override val report_tabDock = "Dock"
+    override val report_tabProducts = "Products"
+    override val report_productEmpty = "No product receipts in the last 3 days"
+    override val report_productNoPermission = "Report permission is required to view product receiving details. Contact your administrator."
+    override val report_productLoadFailed = "Failed to load, please retry"
+    override val report_loadMore = "Load more"
     override val home_receivingEntry = "Product Receiving"
     override val rcv_title = "Product Receiving"
     override val rcv_stepLabel = "① Label"

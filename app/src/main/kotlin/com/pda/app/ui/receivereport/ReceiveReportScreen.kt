@@ -16,11 +16,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,10 +35,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pda.app.data.api.model.ReceivedBatch
+import com.pda.app.data.api.model.RecentEntry
 import com.pda.app.ui.components.PdaTopBar
 import com.pda.app.ui.i18n.AppStrings
 import com.pda.app.ui.i18n.LocalAppLanguage
@@ -46,8 +52,9 @@ import java.util.Locale
 
 private val TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
 private val StatusDot = Color(0xFF1D9E75)
+private const val NO_VALUE = "—"
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReceiveReportScreen(
     onBack: () -> Unit,
@@ -55,46 +62,144 @@ fun ReceiveReportScreen(
     viewModel: ReceiveReportViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val productState by viewModel.productState.collectAsStateWithLifecycle()
+    val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val strings = LocalAppStrings.current
     val locale = LocalAppLanguage.current.locale
 
-    // 每次进入本页（含从批次详情返回）重新拉件数；已有列表时静默刷新避免闪屏。
-    LaunchedEffect(Unit) {
-        val keep = uiState is ReceiveReportUiState.Success || uiState is ReceiveReportUiState.Empty
-        viewModel.load(showLoading = !keep)
-    }
+    // 每次进入本页（含从批次详情返回）只刷新当前页签；已有列表时静默刷新避免闪屏。
+    LaunchedEffect(Unit) { viewModel.onEnter() }
 
     Scaffold(
         topBar = { PdaTopBar(title = strings.report_title, onBack = onBack) }
     ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
-            when (val state = uiState) {
-                is ReceiveReportUiState.Loading ->
-                    Text(strings.common_loading, modifier = Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                is ReceiveReportUiState.Empty ->
-                    Text(strings.report_empty, modifier = Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                is ReceiveReportUiState.Error ->
-                    Column(modifier = Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(state.message, color = MaterialTheme.colorScheme.error)
-                        TextButton(onClick = { viewModel.load(showLoading = true) }) { Text(strings.common_retry) }
-                    }
-                is ReceiveReportUiState.Success ->
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        state.days.forEach { day ->
-                            stickyHeader(key = "header-${day.date}") {
-                                val total = day.batches.sumOf { it.itemCount }
-                                DayHeader(
-                                    label = dayHeaderLabel(day.kind, day.date, strings, locale),
-                                    summary = strings.report_daySummary(day.batches.size, total)
-                                )
-                            }
-                            items(day.batches, key = { it.receivingBatchId }) { batch ->
-                                BatchRow(batch, onClick = { onOpenBatch(batch.receivingBatchId, batch.batchNumber) })
-                                HorizontalDivider()
-                            }
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            PrimaryTabRow(selectedTabIndex = selectedTab.ordinal) {
+                ReportTab.entries.forEach { tab ->
+                    Tab(
+                        selected = tab == selectedTab,
+                        onClick = { viewModel.selectTab(tab) },
+                        text = {
+                            Text(
+                                when (tab) {
+                                    ReportTab.Dock -> strings.report_tabDock
+                                    ReportTab.Products -> strings.report_tabProducts
+                                }
+                            )
                         }
-                    }
+                    )
+                }
             }
+            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                when (selectedTab) {
+                    ReportTab.Dock -> DockTab(
+                        state = uiState,
+                        strings = strings,
+                        locale = locale,
+                        onRetry = { viewModel.load(showLoading = true) },
+                        onOpenBatch = onOpenBatch
+                    )
+                    ReportTab.Products -> ProductTab(
+                        state = productState,
+                        strings = strings,
+                        locale = locale,
+                        onRetry = viewModel::retryProducts,
+                        onLoadMore = viewModel::loadMoreProducts
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DockTab(
+    state: ReceiveReportUiState,
+    strings: AppStrings,
+    locale: Locale,
+    onRetry: () -> Unit,
+    onOpenBatch: (batchId: Int, batchNumber: String) -> Unit
+) {
+    when (state) {
+        is ReceiveReportUiState.Loading -> CenteredMessage(strings.common_loading)
+        is ReceiveReportUiState.Empty -> CenteredMessage(strings.report_empty)
+        is ReceiveReportUiState.Error -> CenteredError(state.message, strings.common_retry, onRetry)
+        is ReceiveReportUiState.Success ->
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                state.days.forEach { day ->
+                    stickyHeader(key = "header-${day.date}") {
+                        val total = day.batches.sumOf { it.itemCount }
+                        DayHeader(
+                            label = dayHeaderLabel(day.kind, day.date, strings, locale),
+                            summary = strings.report_daySummary(day.batches.size, total)
+                        )
+                    }
+                    items(day.batches, key = { it.receivingBatchId }) { batch ->
+                        BatchRow(batch, onClick = { onOpenBatch(batch.receivingBatchId, batch.batchNumber) })
+                        HorizontalDivider()
+                    }
+                }
+            }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ProductTab(
+    state: ProductReceivingUiState,
+    strings: AppStrings,
+    locale: Locale,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit
+) {
+    when (state) {
+        ProductReceivingUiState.Idle, ProductReceivingUiState.Loading -> CenteredMessage(strings.common_loading)
+        ProductReceivingUiState.NoPermission -> CenteredMessage(strings.report_productNoPermission)
+        ProductReceivingUiState.Empty -> CenteredMessage(strings.report_productEmpty)
+        ProductReceivingUiState.Error -> CenteredError(strings.report_productLoadFailed, strings.common_retry, onRetry)
+        is ProductReceivingUiState.Success ->
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                state.days.forEach { day ->
+                    stickyHeader(key = "product-header-${day.date}") {
+                        DayHeader(
+                            label = dayHeaderLabel(day.kind, day.date, strings, locale),
+                            summary = strings.itemCount(day.entries.size)
+                        )
+                    }
+                    // 明细没有唯一 id，用位置做 key
+                    items(day.entries) { entry ->
+                        ProductRow(entry)
+                        HorizontalDivider()
+                    }
+                }
+                if (state.hasMore) {
+                    item(key = "load-more") {
+                        LoadMoreFooter(
+                            loading = state.loadingMore,
+                            failed = state.loadMoreFailed,
+                            strings = strings,
+                            onLoadMore = onLoadMore
+                        )
+                    }
+                }
+            }
+    }
+}
+
+@Composable
+private fun CenteredMessage(text: String) {
+    Box(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun CenteredError(message: String, retryLabel: String, onRetry: () -> Unit) {
+    Box(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(message, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+            TextButton(onClick = onRetry) { Text(retryLabel) }
         }
     }
 }
@@ -164,5 +269,81 @@ private fun BatchRow(batch: ReceivedBatch, onClick: () -> Unit) {
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+/** 一条产品收货明细（只读，不可点）。 */
+@Composable
+private fun ProductRow(entry: RecentEntry) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            entry.at?.format(TIME_FORMAT) ?: NO_VALUE,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(48.dp).padding(top = 2.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    entry.sku ?: NO_VALUE,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                entry.customer?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+            }
+            Text(
+                entry.serialNumber ?: NO_VALUE,
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            entry.trackingNumber?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoadMoreFooter(loading: Boolean, failed: Boolean, strings: AppStrings, onLoadMore: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (loading) {
+            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+        } else {
+            if (failed) {
+                Text(
+                    strings.report_productLoadFailed,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            TextButton(onClick = onLoadMore) { Text(strings.report_loadMore) }
+        }
     }
 }

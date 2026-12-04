@@ -4,10 +4,12 @@ import android.util.Log
 import com.pda.app.data.NetworkResult
 import com.pda.app.data.api.ReportApiService
 import com.pda.app.data.api.model.RecentEntry
+import com.pda.app.data.api.model.RecentEntryPage
 import com.pda.app.data.api.model.STAGE_RECEIVING
 import com.pda.app.data.api.model.StatsGranularity
 import com.pda.app.data.api.model.Throughput
 import com.pda.app.data.api.model.toRecentEntry
+import com.pda.app.data.api.model.toRecentEntryPage
 import com.pda.app.data.api.model.toThroughput
 import com.pda.app.data.errorResultFrom
 import kotlinx.coroutines.CancellationException
@@ -73,6 +75,33 @@ open class MyStatsRepository @Inject constructor(private val api: ReportApiServi
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "recent error", e)
+            emit(NetworkResult.Error(e.message ?: "Network error"))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    /** 收货明细的一页（后端按时间倒序，pageSize 上限 100），带 total 供「加载更多」判断。 */
+    open fun receivingDetails(
+        warehouseId: Int,
+        from: LocalDate,
+        to: LocalDate,
+        actor: String,
+        pageSize: Int,
+        page: Int
+    ): Flow<NetworkResult<RecentEntryPage>> = flow {
+        emit(NetworkResult.Loading)
+        try {
+            val resp = api.details(warehouseId, from.toString(), to.toString(), STAGE_RECEIVING, actor, pageSize, page)
+            val body = resp.body()
+            if (resp.isSuccessful && body != null) {
+                emit(NetworkResult.Success(body.toRecentEntryPage()))
+            } else {
+                Log.w(TAG, "receivingDetails page $page failed: ${resp.code()}")
+                emit(errorResultFrom(resp, "Load receiving details failed"))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "receivingDetails error", e)
             emit(NetworkResult.Error(e.message ?: "Network error"))
         }
     }.flowOn(Dispatchers.IO)

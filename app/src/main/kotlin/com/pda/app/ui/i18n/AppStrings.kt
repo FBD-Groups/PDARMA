@@ -96,6 +96,12 @@ interface AppStrings {
     val report_today: String
     val report_yesterday: String
     fun report_daySummary(batches: Int, items: Int): String
+    val report_tabDock: String
+    val report_tabProducts: String
+    val report_productEmpty: String
+    val report_productNoPermission: String
+    val report_productLoadFailed: String
+    val report_loadMore: String
     // ── Receiving Entry ───────────────────────────────────────────────────────
     val home_receivingEntry: String
     val rcv_title: String

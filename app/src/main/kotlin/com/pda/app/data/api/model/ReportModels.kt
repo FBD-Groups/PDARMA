@@ -65,7 +65,17 @@ data class Throughput(
     val customers: List<CustomerCount>
 )
 
-data class RecentEntry(val at: LocalDateTime?, val sku: String?, val serialNumber: String?, val customer: String?)
+/** 一条收货明细。trackingNumber 在末尾带默认值，「我的收货」原有的构造调用不受影响。 */
+data class RecentEntry(
+    val at: LocalDateTime?,
+    val sku: String?,
+    val serialNumber: String?,
+    val customer: String?,
+    val trackingNumber: String? = null
+)
+
+/** 明细接口的一页：total 是后端按筛选条件算的总条数，用来判断还有没有下一页。 */
+data class RecentEntryPage(val total: Int, val items: List<RecentEntry>)
 
 private fun String?.clean(): String? = this?.trim()?.ifEmpty { null }
 
@@ -87,4 +97,6 @@ fun DailyThroughputDto.toThroughput(): Throughput = Throughput(
 )
 
 fun WorkDetailRowDto.toRecentEntry(): RecentEntry =
-    RecentEntry(ServerTime.parse(at), sku.clean(), serialNumber.clean(), customer.clean())
+    RecentEntry(ServerTime.parse(at), sku.clean(), serialNumber.clean(), customer.clean(), trackingNumber.clean())
+
+fun WorkDetailPageDto.toRecentEntryPage(): RecentEntryPage = RecentEntryPage(total, items.map { it.toRecentEntry() })

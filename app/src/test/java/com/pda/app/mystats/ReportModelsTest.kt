@@ -4,6 +4,7 @@ import com.pda.app.data.api.model.DailyThroughputDto
 import com.pda.app.data.api.model.TrendBucket
 import com.pda.app.data.api.model.WorkDetailPageDto
 import com.pda.app.data.api.model.toRecentEntry
+import com.pda.app.data.api.model.toRecentEntryPage
 import com.pda.app.data.api.model.toThroughput
 import kotlinx.serialization.decodeFromString
 import org.junit.Assert.assertEquals
@@ -62,5 +63,14 @@ class ReportModelsTest {
         assertNull(items[1].serialNumber)
         assertNull(items[1].sku)
         assertNull(items[1].customer)
+    }
+
+    @Test
+    fun `detail rows keep the tracking number and the page keeps the total`() {
+        val page = statsTestJson.decodeFromString<WorkDetailPageDto>(DETAILS_JSON).toRecentEntryPage()
+        assertEquals(40, page.total)
+        assertEquals(2, page.items.size)
+        assertEquals("1Z999AA10123456784", page.items[0].trackingNumber)
+        assertNull(page.items[1].trackingNumber)
     }
 }

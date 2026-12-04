@@ -1,6 +1,7 @@
 package com.pda.app.ui.receivereport
 
 import com.pda.app.data.api.model.ReceivedBatch
+import com.pda.app.data.api.model.RecentEntry
 import java.time.LocalDate
 
 /** Day-header kind; the visible label is formatted in the Composable (locale-aware). */
@@ -11,6 +12,13 @@ data class ReceiveReportDay(
     val kind: DayKind,
     val date: LocalDate,
     val batches: List<ReceivedBatch>
+)
+
+/** 产品收货的一天分组：该天本人录入的产品明细（按时间倒序）。 */
+data class ProductReceivingDay(
+    val kind: DayKind,
+    val date: LocalDate,
+    val entries: List<RecentEntry>
 )
 
 /**
@@ -28,6 +36,23 @@ fun buildReceiveReport(batches: List<ReceivedBatch>, today: LocalDate): List<Rec
                 kind = dayKind(date, today),
                 date = date,
                 batches = list.sortedByDescending { it.receivedAt }
+            )
+        }
+}
+
+/** 同 [buildReceiveReport] 的三天窗口与分组规则；时间解析不出来的明细放不进任何一天，丢弃。 */
+fun buildProductReport(entries: List<RecentEntry>, today: LocalDate): List<ProductReceivingDay> {
+    val windowStart = today.minusDays(2)
+    return entries
+        .mapNotNull { e -> e.at?.let { at -> at to e } }
+        .filter { (at, _) -> val d = at.toLocalDate(); !d.isBefore(windowStart) && !d.isAfter(today) }
+        .groupBy({ (at, _) -> at.toLocalDate() })
+        .toSortedMap(compareByDescending { it })
+        .map { (date, list) ->
+            ProductReceivingDay(
+                kind = dayKind(date, today),
+                date = date,
+                entries = list.sortedByDescending { (at, _) -> at }.map { (_, e) -> e }
             )
         }
 }

@@ -4,6 +4,7 @@ import com.pda.app.data.NetworkResult
 import com.pda.app.data.api.ReportApiService
 import com.pda.app.data.api.model.CustomerCount
 import com.pda.app.data.api.model.RecentEntry
+import com.pda.app.data.api.model.RecentEntryPage
 import com.pda.app.data.api.model.StatsGranularity
 import com.pda.app.data.api.model.Throughput
 import com.pda.app.data.api.model.TrendBucket
@@ -46,6 +47,7 @@ val TODAY: LocalDate = LocalDate.of(2026, 12, 3)
 
 data class ThroughputCall(val warehouseId: Int, val from: LocalDate, val to: LocalDate, val granularity: StatsGranularity, val actor: String)
 data class RecentCall(val warehouseId: Int, val from: LocalDate, val to: LocalDate, val actor: String, val pageSize: Int)
+data class DetailsCall(val warehouseId: Int, val from: LocalDate, val to: LocalDate, val actor: String, val pageSize: Int, val page: Int)
 
 private val unusedReportApi = object : ReportApiService {
     override suspend fun dailyThroughput(warehouseId: Int, dateFrom: String, dateTo: String, granularity: String, actor: String) =
@@ -61,6 +63,10 @@ class FakeStatsRepo : MyStatsRepository(unusedReportApi) {
     var throughputAnswer: (ThroughputCall) -> NetworkResult<Throughput> = { NetworkResult.Success(throughput()) }
     var recentAnswer: (RecentCall) -> NetworkResult<List<RecentEntry>> = { NetworkResult.Success(emptyList()) }
     var gate: CompletableDeferred<Unit>? = null
+    val detailsCalls = mutableListOf<DetailsCall>()
+    var detailsAnswer: (DetailsCall) -> NetworkResult<RecentEntryPage> = { NetworkResult.Success(RecentEntryPage(0, emptyList())) }
+    /** 不为 null 时 receivingDetails 等它完成才出结果。 */
+    var detailsGate: CompletableDeferred<Unit>? = null
 
     override fun throughput(warehouseId: Int, from: LocalDate, to: LocalDate, granularity: StatsGranularity, actor: String): Flow<NetworkResult<Throughput>> {
         val call = ThroughputCall(warehouseId, from, to, granularity, actor)
@@ -79,6 +85,17 @@ class FakeStatsRepo : MyStatsRepository(unusedReportApi) {
         return flow {
             emit(NetworkResult.Loading)
             emit(recentAnswer(call))
+        }
+    }
+
+    override fun receivingDetails(warehouseId: Int, from: LocalDate, to: LocalDate, actor: String, pageSize: Int, page: Int): Flow<NetworkResult<RecentEntryPage>> {
+        val call = DetailsCall(warehouseId, from, to, actor, pageSize, page)
+        detailsCalls += call
+        val waitFor = detailsGate
+        return flow {
+            emit(NetworkResult.Loading)
+            waitFor?.await()
+            emit(detailsAnswer(call))
         }
     }
 }

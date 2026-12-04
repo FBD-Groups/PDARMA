@@ -71,6 +71,31 @@ class MyStatsRepositoryTest {
     }
 
     @Test
+    fun `receiving details requests the given page and returns total with tracking`() = runTest {
+        server.enqueue(jsonResponse(200, DETAILS_JSON))
+        val r = repo.receivingDetails(3, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 3), "U:abc", 100, 2).awaitResult()
+
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("/api/reports/daily-throughput/details", url.encodedPath)
+        assertEquals("2026-12-01", url.queryParameter("dateFrom"))
+        assertEquals("2026-12-03", url.queryParameter("dateTo"))
+        assertEquals("Receiving", url.queryParameter("stage"))
+        assertEquals("U:abc", url.queryParameter("detailActor"))
+        assertEquals("100", url.queryParameter("pageSize"))
+        assertEquals("2", url.queryParameter("page"))
+        val page = (r as NetworkResult.Success).data
+        assertEquals(40, page.total)
+        assertEquals("1Z999AA10123456784", page.items.first().trackingNumber)
+    }
+
+    @Test
+    fun `receiving details 403 keeps the status code`() = runTest {
+        server.enqueue(jsonResponse(403, ""))
+        val r = repo.receivingDetails(3, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 3), "U:abc", 100, 1).awaitResult()
+        assertEquals(403, (r as NetworkResult.Error).code)
+    }
+
+    @Test
     fun `403 keeps the status code`() = runTest {
         server.enqueue(jsonResponse(403, ""))
         val r = repo.throughput(3, LocalDate.of(2026, 12, 3), LocalDate.of(2026, 12, 3), StatsGranularity.Hour, "U:abc").awaitResult()
