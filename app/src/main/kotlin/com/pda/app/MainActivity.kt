@@ -31,6 +31,7 @@ import com.pda.app.ui.i18n.LocalAppLanguage
 import com.pda.app.ui.i18n.LocalAppStrings
 import com.pda.app.ui.receivereport.ReceiveReportScreen
 import com.pda.app.ui.login.LoginScreen
+import com.pda.app.ui.mystats.MyStatsScreen
 import com.pda.app.ui.theme.PdaTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -96,6 +97,9 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onNavigateToReceivingEntry = { warehouseId ->
                                     navController.navigate("receiving-entry/$warehouseId")
+                                },
+                                onNavigateToMyStats = { warehouseId ->
+                                    navController.navigate("my-stats/$warehouseId")
                                 }
                             )
                         }
@@ -110,6 +114,12 @@ class MainActivity : ComponentActivity() {
                             arguments = listOf(navArgument("warehouseId") { type = NavType.StringType })
                         ) {
                             ReceivingEntryFlow(onExit = { navController.popBackStack() })
+                        }
+                        composable(
+                            route = "my-stats/{warehouseId}",
+                            arguments = listOf(navArgument("warehouseId") { type = NavType.StringType })
+                        ) {
+                            MyStatsScreen(onBack = { navController.popBackStack() })
                         }
                         composable(
                             route = "receive-report/{warehouseId}",

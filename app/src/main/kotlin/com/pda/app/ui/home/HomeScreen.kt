@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.MoveToInbox
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.Card
@@ -46,9 +47,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pda.app.data.api.model.WarehouseDto
 import com.pda.app.ui.i18n.LocalAppStrings
+import com.pda.app.ui.mystats.formatPerHour
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,12 +62,15 @@ fun HomeScreen(
     onNavigateToDockReceiving: (Int) -> Unit,
     onNavigateToReceiveReport: (Int) -> Unit,
     onNavigateToReceivingEntry: (Int) -> Unit,
+    onNavigateToMyStats: (Int) -> Unit,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
+    // 每次回到首页（比如收完货返回）刷新今日卡片
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshToday() }
 
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -201,6 +208,14 @@ fun HomeScreen(
                     navigate(wh.id)
                 }
             }
+            if (uiState.today != TodayStats.Hidden) {
+                TodayCard(
+                    today = uiState.today,
+                    enabled = uiState.selectedWarehouse != null,
+                    onClick = { goWith(onNavigateToMyStats) }
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                 ActionTile(
                     label = strings.home_dockReceive,
@@ -227,7 +242,12 @@ fun HomeScreen(
                     enabled = uiState.selectedWarehouse != null,
                     modifier = Modifier.weight(1f)
                 ) { goWith(onNavigateToReceiveReport) }
-                Spacer(Modifier.weight(1f))
+                ActionTile(
+                    label = strings.home_myStats,
+                    icon = Icons.Default.BarChart,
+                    enabled = uiState.selectedWarehouse != null,
+                    modifier = Modifier.weight(1f)
+                ) { goWith(onNavigateToMyStats) }
             }
         }
     }
@@ -257,5 +277,44 @@ private fun ActionTile(
             Spacer(modifier = Modifier.height(6.dp))
             Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TodayCard(today: TodayStats, enabled: Boolean, onClick: () -> Unit) {
+    val strings = LocalAppStrings.current
+    Card(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(strings.home_todayMine, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Spacer(modifier = Modifier.height(8.dp))
+            when (today) {
+                TodayStats.Loading -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                TodayStats.Failed -> Text(
+                    strings.stats_loadFailed,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                is TodayStats.Ready -> Row(modifier = Modifier.fillMaxWidth()) {
+                    TodayFigure(strings.stats_items, today.receiving.toString(), Modifier.weight(1f))
+                    TodayFigure(strings.stats_packages, today.dock.toString(), Modifier.weight(1f))
+                    TodayFigure(strings.stats_perHour, formatPerHour(today.itemsPerHour), Modifier.weight(1f))
+                }
+                TodayStats.Hidden -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayFigure(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

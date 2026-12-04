@@ -9,34 +9,47 @@ import com.pda.app.data.prefs.UserPreferences
 import com.pda.app.data.repository.WarehouseRepository
 import com.pda.app.data.session.PagePermissions
 import com.pda.app.data.session.SessionManager
+import com.pda.app.ui.mystats.MyStatsLoader
+import com.pda.app.ui.mystats.StatsRange
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Clock
+import java.time.LocalDate
 import javax.inject.Inject
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val sessionManager: SessionManager,
     private val warehouseRepository: WarehouseRepository,
-    private val userPreferences: UserPreferences
+    private val userPreferences: UserPreferences,
+    private val statsLoader: MyStatsLoader,
+    private val clock: Clock
 ) : ViewModel() {
 
     private companion object {
         const val TAG = "PDA/HomeViewModel"
     }
 
+    private val canViewReports = PagePermissions.canViewReports(sessionManager.session.value?.user)
+
     private val _uiState = MutableStateFlow(
         HomeUiState(
             userFullName = sessionManager.session.value?.user?.fullName ?: "",
-            canUseReceivingEntry = PagePermissions.canUseReceivingEntry(sessionManager.session.value?.user)
+            canUseReceivingEntry = PagePermissions.canUseReceivingEntry(sessionManager.session.value?.user),
+            today = if (canViewReports) TodayStats.Loading else TodayStats.Hidden
         )
     )
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    private var todayJob: Job? = null
 
     init {
         loadWarehouses()
@@ -47,20 +60,18 @@ class HomeViewModel @Inject constructor(
             .onEach { result ->
                 when (result) {
                     is NetworkResult.Loading ->
-                        _uiState.value = _uiState.value.copy(warehouseState = WarehouseState.Loading)
+                        _uiState.update { it.copy(warehouseState = WarehouseState.Loading) }
                     is NetworkResult.Success -> {
                         val list = result.data
                         val selected = resolveSelected(list)
                         selected?.let { sessionManager.selectWarehouse(it) }
-                        _uiState.value = _uiState.value.copy(
-                            warehouseState = WarehouseState.Success(list),
-                            selectedWarehouse = selected
-                        )
+                        _uiState.update {
+                            it.copy(warehouseState = WarehouseState.Success(list), selectedWarehouse = selected)
+                        }
+                        refreshToday()
                     }
                     is NetworkResult.Error ->
-                        _uiState.value = _uiState.value.copy(
-                            warehouseState = WarehouseState.Error(result.message)
-                        )
+                        _uiState.update { it.copy(warehouseState = WarehouseState.Error(result.message)) }
                 }
             }
             .launchIn(viewModelScope)
@@ -78,8 +89,42 @@ class HomeViewModel @Inject constructor(
     fun selectWarehouse(warehouse: WarehouseDto) {
         Log.i(TAG, "selectWarehouse: ${warehouse.warehouseCode}")
         sessionManager.selectWarehouse(warehouse)
-        _uiState.value = _uiState.value.copy(selectedWarehouse = warehouse)
+        // 换仓库：旧仓库的数字不能留着，先显示加载中
+        _uiState.update {
+            it.copy(selectedWarehouse = warehouse, today = if (canViewReports) TodayStats.Loading else TodayStats.Hidden)
+        }
         viewModelScope.launch { userPreferences.setSelectedWarehouseId(warehouse.id) }
+        refreshToday()
+    }
+
+    /**
+     * 刷新「今日我的收货」卡片（设计 §7：复用今日档的数据，不取最近录入）。
+     * 首页每次回到前台都会调用；已有数字时静默刷新，失败也保留旧数字。
+     */
+    fun refreshToday() {
+        if (!canViewReports) return
+        val warehouse = _uiState.value.selectedWarehouse ?: return
+        val userId = sessionManager.session.value?.user?.userId ?: return
+        todayJob?.cancel()
+        if (_uiState.value.today !is TodayStats.Ready) {
+            _uiState.update { it.copy(today = TodayStats.Loading) }
+        }
+        todayJob = viewModelScope.launch {
+            val result = statsLoader.load(warehouse.id, userId, StatsRange.Today, LocalDate.now(clock), withRecent = false)
+            _uiState.update { s ->
+                s.copy(
+                    today = when (result) {
+                        is NetworkResult.Success ->
+                            TodayStats.Ready(result.data.receiving, result.data.dock, result.data.itemsPerHour)
+                        is NetworkResult.Error -> {
+                            Log.w(TAG, "refreshToday failed: ${result.code} ${result.message}")
+                            if (s.today is TodayStats.Ready) s.today else TodayStats.Failed
+                        }
+                        NetworkResult.Loading -> s.today
+                    }
+                )
+            }
+        }
     }
 
     fun logout() {
