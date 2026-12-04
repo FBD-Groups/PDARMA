@@ -3,6 +3,15 @@ package com.pda.app.receivingentry
 import com.pda.app.data.NetworkResult
 import com.pda.app.data.api.model.BatchInfo
 import com.pda.app.data.api.model.CreateItemRequest
+import com.pda.app.data.api.model.CustomerRef
+import com.pda.app.data.api.model.MatchAndReceiveRequest
+import com.pda.app.data.api.model.PackageRow
+import com.pda.app.data.api.model.ReceivingAlertInfo
+import com.pda.app.data.api.model.ReceivingItemDetailDto
+import com.pda.app.data.api.model.SaveResponse
+import com.pda.app.data.api.model.UnitPage
+import com.pda.app.data.api.model.UnitRow
+import com.pda.app.data.repository.ReceivingEntryRepository
 import com.pda.app.data.prefs.PendingBatch
 import com.pda.app.data.prefs.PendingBatchStore
 import com.pda.app.data.repository.ReceivingRepository
@@ -50,3 +59,34 @@ class FakeDockRepo : ReceivingRepository(throwingProxy(), entryTestJson) {
     override fun uploadPhoto(bytes: ByteArray, filename: String): Flow<NetworkResult<String>> { dockUploads++; return result(dockUploadResult) }
     override fun closeBatch(batchId: Int): Flow<NetworkResult<Unit>> { closed += batchId; return result(closeResults[batchId] ?: NetworkResult.Success(Unit)) }
 }
+
+/** 收货录入仓库的 fake：每个用到的方法一个可替换的结果 + 调用记录。 */
+class FakeEntryRepo : ReceivingEntryRepository(throwingProxy(), entryTestJson) {
+    var packagesResult: NetworkResult<List<PackageRow>> = NetworkResult.Success(emptyList())
+    var findCalls = 0
+    val packageDetails = ArrayDeque<NetworkResult<ReceivingItemDetailDto>>()
+    val customerUpdates = mutableListOf<CustomerRef>()
+    var updateResult: NetworkResult<Unit> = NetworkResult.Success(Unit)
+    var unitUploadResult: NetworkResult<String> = NetworkResult.Success("/api/receiving-photos/l.jpg")
+    var unitUploads = 0
+    var attachResult: NetworkResult<Unit> = NetworkResult.Success(Unit)
+    val attached = mutableListOf<Pair<Int, String>>()
+    var unitPages: (serial: String?, page: Int) -> NetworkResult<UnitPage> = { _, _ -> NetworkResult.Success(UnitPage(emptyList(), 0)) }
+    val unitQueries = mutableListOf<Pair<String?, Int>>()
+    var alertFor: (serial: String?, rma: String?) -> NetworkResult<ReceivingAlertInfo?> = { _, _ -> NetworkResult.Success(null) }
+    val alertQueries = mutableListOf<Triple<String, String?, String?>>()
+    val saveResults = ArrayDeque<SaveResponse>()
+    val saveRequests = mutableListOf<MatchAndReceiveRequest>()
+
+    override fun findPackages(warehouseId: Int, tracking: String): Flow<NetworkResult<List<PackageRow>>> { findCalls++; return result(packagesResult) }
+    override fun getPackage(id: Int): Flow<NetworkResult<ReceivingItemDetailDto>> = result(packageDetails.removeFirst())
+    override fun updatePackageCustomer(pkg: ReceivingItemDetailDto, customer: CustomerRef): Flow<NetworkResult<Unit>> { customerUpdates += customer; return result(updateResult) }
+    override fun uploadUnitPhoto(bytes: ByteArray, filename: String): Flow<NetworkResult<String>> { unitUploads++; return result(unitUploadResult) }
+    override fun attachPackagePhoto(id: Int, url: String): Flow<NetworkResult<Unit>> { attached += id to url; return result(attachResult) }
+    override fun searchUnits(warehouseId: Int, tracking: String, serial: String?, page: Int): Flow<NetworkResult<UnitPage>> { unitQueries += serial to page; return result(unitPages(serial, page)) }
+    override fun matchAlertFor(tracking: String, serial: String?, rma: String?): Flow<NetworkResult<ReceivingAlertInfo?>> { alertQueries += Triple(tracking, serial, rma); return result(alertFor(serial, rma)) }
+    override fun matchAndReceive(req: MatchAndReceiveRequest): Flow<NetworkResult<SaveResponse>> { saveRequests += req; return result(NetworkResult.Success(saveResults.removeFirst())) }
+}
+
+fun unit(id: String, itemId: Int, sn: String? = null, minute: Int = 0) =
+    UnitRow(id, itemId, sn, "SKU", java.time.LocalDateTime.of(2026, 12, 3, 9, minute))
