@@ -84,4 +84,12 @@ class AppStringsParityTest {
             assertTrue("$name newUnit", s.rcv_newUnitAppeared("09:31").contains("09:31"))
         }
     }
+
+    @Test
+    fun `my stats parameterized strings interpolate in every language`() {
+        impls.forEach { (name, s) ->
+            val v = s.stats_barValue("9:00", 12)
+            assertTrue("$name barValue", v.contains("9:00") && v.contains("12"))
+        }
+    }
 }

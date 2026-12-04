@@ -207,4 +207,26 @@ interface AppStrings {
     fun rcv_newUnitAppeared(time: String): String
     val rcv_unitsQueryFailed: String
     val rcv_probablySaved: String
+    // ── My Receiving ──────────────────────────────────────────────────────────
+    val home_myStats: String
+    val home_todayMine: String
+    val stats_title: String
+    val stats_today: String
+    val stats_week: String
+    val stats_month: String
+    val stats_scopeNote: String
+    val stats_items: String
+    val stats_packages: String
+    val stats_customers: String
+    val stats_perHour: String
+    val stats_byTime: String
+    val stats_byCustomer: String
+    val stats_recent: String
+    val stats_other: String
+    val stats_noCustomer: String
+    val stats_empty: String
+    val stats_noPermission: String
+    val stats_loadFailed: String
+    val stats_tapBar: String
+    fun stats_barValue(label: String, count: Int): String
 }
