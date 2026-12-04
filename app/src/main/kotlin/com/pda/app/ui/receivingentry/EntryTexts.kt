@@ -34,9 +34,11 @@ fun EntryMessage.text(s: AppStrings): String = when (this) {
     is EntryMessage.Text -> value
 }
 
-fun SaveBlocker.text(s: AppStrings): String = when (this) {
+/** [fixedCustomer] 为 true 时客户不由员工选：缺客户只可能是包裹还没到，缺产品只提示产品。 */
+fun SaveBlocker.text(s: AppStrings, fixedCustomer: Boolean = false): String = when (this) {
     SaveBlocker.NoPackage -> s.rcv_blockNoPackage
-    SaveBlocker.MissingCustomer, SaveBlocker.MissingProduct -> s.rcv_blockCustomerProduct
+    SaveBlocker.MissingCustomer -> if (fixedCustomer) s.rcv_fixedWaitingPackage else s.rcv_blockCustomerProduct
+    SaveBlocker.MissingProduct -> if (fixedCustomer) s.rcv_blockProduct else s.rcv_blockCustomerProduct
     SaveBlocker.MissingCode -> s.rcv_blockMissingCode
     SaveBlocker.CodesClearedNoSerial -> s.rcv_blockCodesCleared
     SaveBlocker.AccessoriesIncomplete -> s.rcv_blockAccessories

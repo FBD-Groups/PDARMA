@@ -175,6 +175,8 @@ interface AppStrings {
     val rcv_saving: String
     val rcv_blockNoPackage: String
     val rcv_blockCustomerProduct: String
+    /** 固定客户时客户不用选，只提示产品。 */
+    val rcv_blockProduct: String
     val rcv_blockMissingCode: String
     val rcv_blockCodesCleared: String
     val rcv_blockAccessories: String

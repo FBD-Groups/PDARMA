@@ -139,7 +139,7 @@ fun ConfirmScreen(
                 }
             }
 
-            state.blockers.map { it.text(s) }.distinct().forEach {
+            state.blockers.map { it.text(s, fixedCustomer = state.fixedCustomer != null) }.distinct().forEach {
                 Text("· $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(4.dp))

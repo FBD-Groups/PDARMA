@@ -35,6 +35,14 @@ class EntryTextsTest {
     }
 
     @Test
+    fun `fixed customer blockers never ask the operator to pick a customer`() {
+        val s = ChineseStrings
+        assertEquals(s.rcv_fixedWaitingPackage, SaveBlocker.MissingCustomer.text(s, fixedCustomer = true))
+        assertEquals(s.rcv_blockProduct, SaveBlocker.MissingProduct.text(s, fixedCustomer = true))
+        assertEquals(s.rcv_blockCustomerProduct, SaveBlocker.MissingProduct.text(s))
+    }
+
+    @Test
     fun `time format falls back when unknown`() {
         assertEquals("09:05", LocalDateTime.of(2026, 12, 3, 9, 5).hhmm())
         assertEquals("--:--", null.hhmm())

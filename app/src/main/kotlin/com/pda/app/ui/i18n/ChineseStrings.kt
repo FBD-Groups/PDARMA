@@ -156,6 +156,7 @@ object ChineseStrings : AppStrings {
     override val rcv_saving = "保存中…"
     override val rcv_blockNoPackage = "还没有包裹，请回拍产品页点重试"
     override val rcv_blockCustomerProduct = "选好客户和产品才能保存"
+    override val rcv_blockProduct = "选好产品才能保存"
     override val rcv_blockMissingCode = "没识别到 SN 或 UPC，请补拍产品标签"
     override val rcv_blockCodesCleared = "条码对不上所选产品，又没有 SN，请补拍产品标签，或到网页端处理"
     override val rcv_blockAccessories = "请逐项确认配件"

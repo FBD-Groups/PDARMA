@@ -108,7 +108,7 @@ private fun SettingsContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(onClick = onOpenPicker)
+                        .clickable(role = Role.Button, onClick = onOpenPicker)
                         .heightIn(min = 56.dp)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically

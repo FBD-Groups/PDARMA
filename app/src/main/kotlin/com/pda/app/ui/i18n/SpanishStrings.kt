@@ -157,6 +157,7 @@ object SpanishStrings : AppStrings {
     override val rcv_saving = "Guardando…"
     override val rcv_blockNoPackage = "Aún no hay paquete; vuelva y pulse reintentar"
     override val rcv_blockCustomerProduct = "Elija cliente y producto para guardar"
+    override val rcv_blockProduct = "Elija un producto para guardar"
     override val rcv_blockMissingCode = "No se reconoció SN ni UPC; tome foto de la etiqueta del producto"
     override val rcv_blockCodesCleared = "El código no coincide con el producto elegido y no hay SN. Tome foto de la etiqueta o resuélvalo en la web."
     override val rcv_blockAccessories = "Confirme cada accesorio"
