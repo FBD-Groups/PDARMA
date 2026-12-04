@@ -7,6 +7,7 @@ import com.pda.app.data.api.AuthApiService
 import com.pda.app.data.api.AuthInterceptor
 import com.pda.app.data.api.CustomerApiService
 import com.pda.app.data.api.ReceivingApiService
+import com.pda.app.data.api.ReceivingEntryApiService
 import com.pda.app.data.api.WarehouseApiService
 import com.pda.app.data.session.SessionManager
 import dagger.Module
@@ -79,4 +80,9 @@ object NetworkModule {
     @Singleton
     fun provideReceivingApiService(retrofit: Retrofit): ReceivingApiService =
         retrofit.create(ReceivingApiService::class.java)
+
+    @Provides
+    @Singleton
+    fun provideReceivingEntryApiService(retrofit: Retrofit): ReceivingEntryApiService =
+        retrofit.create(ReceivingEntryApiService::class.java)
 }
