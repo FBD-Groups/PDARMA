@@ -293,6 +293,101 @@ class ReceiveReportViewModelTest {
     }
 
     @Test
+    fun `a void between two load mores makes the next refresh replace the list and paging recovers every row once`() = runTest(dispatcher) {
+        val server = (entries(1, pageSize) + entries(2, pageSize) + entries(3, pageSize)).toMutableList()
+        serve(server)
+        val vm = productVm()
+        vm.loadMoreProducts()
+        advanceUntilIdle()
+
+        val voided = server.removeAt(50)   // 第二、三页之间作废了第一页里的一件
+        vm.loadMoreProducts()
+        advanceUntilIdle()
+        val afterPage3 = vm.productSuccess().days.single().entries.map { it.label }
+        assertTrue(voided.label in afterPage3)          // 过期行还在
+        assertFalse(server[399].label in afterPage3)    // 第二、三页交界漏了一行
+
+        clock.advance(stale)
+        vm.onEnter()
+        advanceUntilIdle()
+        assertEquals(listOf(1, 2, 3, 1), statsRepo.detailsCalls.map { it.page })
+        assertEquals(200, vm.productSuccess().days.single().entries.size)   // 整页替换
+
+        while (vm.productSuccess().hasMore) {
+            vm.loadMoreProducts()
+            advanceUntilIdle()
+        }
+        assertEquals(listOf(1, 2, 3, 1, 2, 3), statsRepo.detailsCalls.map { it.page })
+        assertEquals(server.map { it.label }, vm.productSuccess().days.single().entries.map { it.label })
+    }
+
+    @Test
+    fun `new entries between load mores do not mark the list dirty`() = runTest(dispatcher) {
+        val server = (entries(1, pageSize) + entries(2, pageSize) + entries(3, pageSize)).toMutableList()
+        serve(server)
+        val vm = productVm()
+        vm.loadMoreProducts()
+        advanceUntilIdle()
+
+        val newOnes = (1..5).map { i ->
+            RecentEntry(LocalDateTime.of(2026, 12, 3, 9, 30).plusMinutes(i.toLong()), "SKU", "NEW$i", "Pecron", label = "NEW$i")
+        }
+        server.addAll(0, newOnes.reversed())
+        vm.loadMoreProducts()   // 第三页与已加载的重叠 5 条
+        advanceUntilIdle()
+
+        clock.advance(stale)
+        vm.onEnter()
+        advanceUntilIdle()
+        assertEquals(listOf(1, 2, 3, 1), statsRepo.detailsCalls.map { it.page })
+        assertEquals(600, vm.productSuccess().days.single().entries.size)   // 合并，没有收回第一页
+        assertTrue(vm.productSuccess().hasMore)
+
+        vm.loadMoreProducts()
+        advanceUntilIdle()
+        assertEquals(listOf(1, 2, 3, 1, 4), statsRepo.detailsCalls.map { it.page })
+        assertEquals(server.map { it.label }, vm.productSuccess().days.single().entries.map { it.label })
+        assertFalse(vm.productSuccess().hasMore)
+    }
+
+    @Test
+    fun `after a merge load more is offered only if rows remain`() = runTest(dispatcher) {
+        val server = (entries(1, pageSize) + entries(2, pageSize)).toMutableList()
+        serve(server)
+        val vm = productVm()
+        vm.loadMoreProducts()
+        advanceUntilIdle()
+        assertFalse(vm.productSuccess().hasMore)
+
+        server.addAll(0, (1..5).map { i ->
+            RecentEntry(LocalDateTime.of(2026, 12, 3, 9, 30).plusMinutes(i.toLong()), "SKU", "NEW$i", "Pecron", label = "NEW$i")
+        })
+        clock.advance(stale)
+        vm.onEnter()
+        advanceUntilIdle()
+        assertEquals(405, vm.productSuccess().days.single().entries.size)
+        assertFalse(vm.productSuccess().hasMore)
+    }
+
+    @Test
+    fun `a refresh whose day totals fail keeps the previous exact header counts`() = runTest(dispatcher) {
+        serveTodayAndPartOfYesterday()
+        statsRepo.throughputAnswer = {
+            NetworkResult.Success(throughput(trend = listOf(dayBucket(TODAY.minusDays(1), 200), dayBucket(TODAY, 180))))
+        }
+        val vm = productVm()
+        assertEquals(listOf(180, 200), vm.productSuccess().days.map { it.count })
+
+        statsRepo.throughputAnswer = { NetworkResult.Error("boom", 500) }
+        clock.advance(stale)
+        vm.onEnter()
+        advanceUntilIdle()
+        assertEquals(2, statsRepo.throughputCalls.size)
+        assertEquals(listOf(180, 200), vm.productSuccess().days.map { it.count })
+        assertEquals(listOf(false, false), vm.productSuccess().days.map { it.countIsPartial })
+    }
+
+    @Test
     fun `rows repeated across pages are deduped by label`() = runTest(dispatcher) {
         val page1 = entries(1, pageSize)
         statsRepo.detailsAnswer = { call ->
