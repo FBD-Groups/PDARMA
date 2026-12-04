@@ -16,16 +16,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -38,7 +38,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -171,51 +170,53 @@ fun ConfirmScreen(
             SavePhase.Saving, SavePhase.Verifying -> s.rcv_saving
         }
         val canSave = state.blockers.isEmpty() && busyText == null
-        // 固定区：不随内容滚动。为什么不能存（第一条原因）和「继续拍照」永远看得见，③ 不会走进死胡同；
-        // 字体放大或屏幕窄（大显示尺寸只缩宽度、不改 fontScale）时两个保存按钮上下排，字不被截断。
-        val fontScale = LocalDensity.current.fontScale
-        val buttonPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            val stacked = fontScale > 1.15f || (maxWidth - 12.dp) / 2 < 150.dp
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                blockerTexts.firstOrNull()?.let {
-                    Text(
-                        "· $it",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+        // 固定区：不随内容滚动。为什么不能存（第一条原因）和回 ② 的「重新拍照」永远看得见，③ 不会走进死胡同。
+        // 三个按钮一排放最下面：重新拍照 ·（下一件）· 保存。「下一件」只在退货单还有件没收时出现。
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            blockerTexts.firstOrNull()?.let {
+                Text(
+                    "· $it",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            busyText?.let {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(it, style = MaterialTheme.typography.bodyMedium)
                 }
+            }
+            val buttonPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+            val label: @Composable (String) -> Unit = { t ->
+                Text(t, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = onRetake,
                     enabled = !busy,
                     contentPadding = buttonPadding,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                ) {
-                    Icon(Icons.Default.PhotoCamera, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(s.rcv_continueShooting, maxLines = 2, textAlign = TextAlign.Center)
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp)
+                ) { label(s.rcv_retakePhotos) }
+                if (state.hasMoreOnReturnOrder) {
+                    FilledTonalButton(
+                        onClick = { onSave(NextAction.NextUnit) },
+                        enabled = canSave,
+                        contentPadding = buttonPadding,
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp)
+                    ) { label(s.rcv_nextUnit) }
                 }
-                val saveNextPackage: @Composable (Modifier) -> Unit = { m ->
-                    OutlinedButton(onClick = { onSave(NextAction.NextPackage) }, enabled = canSave, contentPadding = buttonPadding, modifier = m.heightIn(min = 52.dp)) {
-                        Text(s.rcv_saveNextPackage, maxLines = 2, textAlign = TextAlign.Center)
-                    }
-                }
-                val saveNextUnit: @Composable (Modifier) -> Unit = { m ->
-                    Button(onClick = { onSave(NextAction.NextUnit) }, enabled = canSave, contentPadding = buttonPadding, modifier = m.heightIn(min = 52.dp)) {
-                        Text(busyText ?: s.rcv_saveNextUnit, maxLines = 2, textAlign = TextAlign.Center)
-                    }
-                }
-                if (stacked) {
-                    saveNextPackage(Modifier.fillMaxWidth())
-                    saveNextUnit(Modifier.fillMaxWidth())
-                } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        saveNextPackage(Modifier.weight(1f))
-                        saveNextUnit(Modifier.weight(1f))
-                    }
-                }
+                Button(
+                    onClick = { onSave(NextAction.NextPackage) },
+                    enabled = canSave,
+                    contentPadding = buttonPadding,
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp)
+                ) { label(s.rcv_save) }
             }
         }
     }

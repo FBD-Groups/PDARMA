@@ -92,6 +92,24 @@ class ReceivingEntryUiStateTest {
     }
 
     @Test
+    fun `next unit button only when the return order still has items after this one`() {
+        fun line(id: String, sku: String, status: String = "Unmatched") = ReturnOrderLine(id, sku, null, status, null)
+        fun ro(vararg lines: ReturnOrderLine) = ReturnOrderCandidate("r", "RO-1", 7, "Pecron", lines.toList())
+        val base = ready().copy(photos = listOf(photo(1)), product = ProductState(selected = a1))
+
+        // 没有退货单 / 退货单只有一件：只有「保存」
+        assertFalse(base.hasMoreOnReturnOrder)
+        assertFalse(base.copy(returnOrders = ReturnOrderState(candidates = listOf(ro(line("d1", "A1"))))).hasMoreOnReturnOrder)
+        // 两件，这一件挂一行，还剩一行：出现「下一件」
+        assertTrue(base.copy(returnOrders = ReturnOrderState(candidates = listOf(ro(line("d1", "A1"), line("d2", "B2"))))).hasMoreOnReturnOrder)
+        // 两件，另一行已经收过：这是最后一件
+        assertFalse(base.copy(returnOrders = ReturnOrderState(candidates = listOf(ro(line("d1", "A1"), line("d2", "B2", "Matched"))))).hasMoreOnReturnOrder)
+        // 两件都没收，这一件对不上任何一行：退货单的两件都还在，出现「下一件」
+        val other = base.copy(product = ProductState(selected = ProductCandidate(12, "Z9", "Other")))
+        assertTrue(other.copy(returnOrders = ReturnOrderState(candidates = listOf(ro(line("d1", "A1"), line("d2", "B2"))))).hasMoreOnReturnOrder)
+    }
+
+    @Test
     fun `toDraft carries uploaded urls, product sku and the auto line`() {
         val ro = ReturnOrderCandidate("r", "RO-1", 7, "Pecron", listOf(ReturnOrderLine("d1", "A1", null, "Unmatched", null)))
         val s = ready().copy(

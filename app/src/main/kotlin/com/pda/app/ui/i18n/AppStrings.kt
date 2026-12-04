@@ -165,8 +165,10 @@ interface AppStrings {
     val rcv_accessories: String
     val rcv_accessoryPresent: String
     val rcv_accessoryMissing: String
-    val rcv_saveNextPackage: String
-    val rcv_saveNextUnit: String
+    /** ③「保存」：存这一件，回 ① 换包裹。 */
+    val rcv_save: String
+    /** ③「下一件」：存这一件，留在同一包裹回 ②（退货单还有件没收时才出现）。 */
+    val rcv_nextUnit: String
     val rcv_waitingUploads: String
     val rcv_checkingAlerts: String
     val rcv_saving: String
@@ -297,7 +299,7 @@ interface AppStrings {
     val rcv_uploadFailedTapRetry: String
     val rcv_rotateFailed: String
     /** ③ 固定区的「继续拍照」，回到 ②。 */
-    val rcv_continueShooting: String
+    val rcv_retakePhotos: String
     /** ② 状态面板还没有结果时的中性占位。 */
     val rcv_statusPending: String
     /** ② 状态面板产品行：还没拍产品照。 */

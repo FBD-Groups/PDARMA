@@ -228,6 +228,16 @@ data class ReceivingEntryUiState(
     val recognizingPhotos: Boolean get() = photos.any { it.recognizing }
     val returnOrderLine: ReturnOrderLine? get() = findAutoMatchLine(returnOrders.candidates, serial, product.selected?.sku)
     val unmatchedLines: Int get() = unmatchedLineCount(returnOrders.candidates)
+    /**
+     * ③ 的「下一件」只在识别出退货单、而且这一件存完后退货单还有没收的件时出现：
+     * 退货单总共至少 2 行，扣掉这一件要挂的那行后还剩没匹配的行。否则只有「保存」（存完换包裹）。
+     */
+    val hasMoreOnReturnOrder: Boolean
+        get() {
+            val totalLines = returnOrders.candidates.sumOf { it.lines.size }
+            val remaining = unmatchedLines - (if (returnOrderLine != null) 1 else 0)
+            return totalLines >= 2 && remaining >= 1
+        }
     val blockers: List<SaveBlocker>
         get() = saveBlockers(
             DraftCheck(
