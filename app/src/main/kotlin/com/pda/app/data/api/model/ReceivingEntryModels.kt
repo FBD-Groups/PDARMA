@@ -235,6 +235,10 @@ data class ReceivingAlertInfo(
     val rmaNumber: String?
 )
 
+/** match-and-receive 201 的返回体，只取新单件的 ID（保存后生成标签用）。 */
+@Serializable
+data class MatchAndReceiveResultDto(val receivingUnitDetailId: String? = null)
+
 /** match-and-receive 的结果分三类：设计 §6.5「超时、断网、502 / 503 / 504」都算不确定。 */
 sealed interface SaveResponse {
     data object Created : SaveResponse

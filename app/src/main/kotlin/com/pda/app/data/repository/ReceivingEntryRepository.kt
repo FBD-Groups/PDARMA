@@ -8,6 +8,7 @@ import com.pda.app.data.api.model.AnalyzeRequest
 import com.pda.app.data.api.model.ConditionOption
 import com.pda.app.data.api.model.CustomerRef
 import com.pda.app.data.api.model.MatchAndReceiveRequest
+import com.pda.app.data.api.model.MatchAndReceiveResultDto
 import com.pda.app.data.api.model.PackageRow
 import com.pda.app.data.api.model.PhotoUrlsRequest
 import com.pda.app.data.api.model.ProductAnalysis
@@ -29,10 +30,14 @@ import com.pda.app.data.api.model.toUnitPage
 import com.pda.app.data.errorResultFrom
 import com.pda.app.data.serverErrorText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -57,7 +62,17 @@ open class ReceivingEntryRepository @Inject constructor(
         const val UNIT_PAGE_SIZE = 100
         /** 网关错误时请求可能已经到了后端，和超时一样算结果不确定（设计 §6.5）。 */
         private val UNCERTAIN_HTTP = setOf(502, 503, 504)
+        /** 生成标签：第一次 + 失败后重试一次。 */
+        private const val LABEL_ATTEMPTS = 2
+        private const val LABEL_RETRY_DELAY_MS = 2_000L
     }
+
+    /**
+     * 保存后生成标签用的后台 scope。不用调用方的 viewModelScope：存完最后一件马上退出页面，
+     * ViewModel 被清掉也要把请求发完（和 ReceivingRepository.acknowledgeAlertBestEffort 同理）。
+     */
+    internal var labelScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal var labelRetryDelayMs: Long = LABEL_RETRY_DELAY_MS
 
     /** 通用：Loading → 成功映射 / HTTP 错误（保留状态码和后端原文）/ 异常。 */
     private fun <T, R> call(
@@ -208,7 +223,11 @@ open class ReceivingEntryRepository @Inject constructor(
         val outcome: SaveResponse = try {
             val resp = api.matchAndReceive(req)
             when {
-                resp.isSuccessful -> { resp.body()?.close(); SaveResponse.Created }
+                resp.isSuccessful -> {
+                    val unitId = createdUnitId(resp.body())
+                    if (unitId != null) generateLabelBestEffort(unitId) else Log.w(TAG, "matchAndReceive: 201 without unit id, label not generated")
+                    SaveResponse.Created
+                }
                 resp.code() in UNCERTAIN_HTTP -> SaveResponse.Uncertain
                 else -> {
                     // 只有错误体里的原文才算后端文字；兜底的「Save failed (404)」只用于日志。
@@ -227,4 +246,50 @@ open class ReceivingEntryRepository @Inject constructor(
         }
         emit(NetworkResult.Success(outcome))
     }.flowOn(Dispatchers.IO)
+
+    /** 201 的返回体里读新单件 ID。读不出来返回 null：保存已经成功，不能因为读 body 失败当成不确定。 */
+    private fun createdUnitId(body: ResponseBody?): String? = try {
+        body?.use { json.decodeFromString<MatchAndReceiveResultDto>(it.string()).receivingUnitDetailId?.takeIf(String::isNotBlank) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "matchAndReceive: cannot read unit id (${e.message})")
+        null
+    }
+
+    /**
+     * 保存后自动生成标签号（设计 §6.5「保存后自动生成标签」）。不等结果、不提示员工：
+     * 断网 / 超时 / 5xx 隔 [labelRetryDelayMs] 重试一次，4xx 不重试；都失败只记日志，网页端可以再点「Generate Label」补。
+     */
+    open fun generateLabelBestEffort(unitId: String) {
+        labelScope.launch {
+            repeat(LABEL_ATTEMPTS) { attempt ->
+                if (attempt > 0) delay(labelRetryDelayMs)
+                when (requestLabel(unitId)) {
+                    LabelResult.Done -> return@launch
+                    LabelResult.GiveUp -> { Log.w(TAG, "label for $unitId rejected, not retrying"); return@launch }
+                    LabelResult.Retry -> Unit
+                }
+            }
+            Log.w(TAG, "label for $unitId not generated after $LABEL_ATTEMPTS attempts")
+        }
+    }
+
+    private enum class LabelResult { Done, Retry, GiveUp }
+
+    private suspend fun requestLabel(unitId: String): LabelResult = try {
+        val resp = api.generateLabel(unitId)
+        resp.body()?.close()
+        resp.errorBody()?.close()
+        when {
+            resp.isSuccessful -> LabelResult.Done
+            resp.code() in 400..499 -> { Log.w(TAG, "generateLabel $unitId: HTTP ${resp.code()}"); LabelResult.GiveUp }
+            else -> { Log.w(TAG, "generateLabel $unitId: HTTP ${resp.code()}"); LabelResult.Retry }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "generateLabel $unitId: ${e.message}")
+        LabelResult.Retry
+    }
 }

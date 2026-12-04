@@ -108,4 +108,8 @@ interface ReceivingEntryApiService {
 
     @POST("api/return-orders/match-and-receive")
     suspend fun matchAndReceive(@Body req: MatchAndReceiveRequest): Response<ResponseBody>
+
+    /** 生成（或取回已有的）单件标签号，和网页端「Generate Label」同一个接口；幂等。返回体 PDA 不用。 */
+    @POST("api/receiving-unit-details/{id}/label")
+    suspend fun generateLabel(@Path("id") unitId: String): Response<ResponseBody>
 }
