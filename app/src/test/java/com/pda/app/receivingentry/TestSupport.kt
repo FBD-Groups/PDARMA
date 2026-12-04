@@ -46,9 +46,20 @@ fun <T> result(r: NetworkResult<T>): Flow<NetworkResult<T>> = flowOf(NetworkResu
 
 class InMemoryPendingBatchStore(initial: List<PendingBatch> = emptyList()) : PendingBatchStore {
     val items = initial.toMutableList()
-    override suspend fun snapshot(): List<PendingBatch> = items.toList()
-    override suspend fun add(batch: PendingBatch) { if (items.none { it.batchId == batch.batchId }) items += batch }
-    override suspend fun remove(batchId: Int) { items.removeAll { it.batchId == batchId } }
+    /** 模拟 DataStore 读写异常（IOException / CorruptionException）。 */
+    var snapshotError: Exception? = null
+    var addError: Exception? = null
+    val removeErrors = mutableSetOf<Int>()
+
+    override suspend fun snapshot(): List<PendingBatch> { snapshotError?.let { throw it }; return items.toList() }
+    override suspend fun add(batch: PendingBatch) {
+        addError?.let { throw it }
+        if (items.none { it.batchId == batch.batchId }) items += batch
+    }
+    override suspend fun remove(batchId: Int) {
+        if (batchId in removeErrors) throw java.io.IOException("remove $batchId failed")
+        items.removeAll { it.batchId == batchId }
+    }
 }
 
 /** 码头收货仓库的 fake：建批次 / 建包裹 / dock 照片 / 关批次。 */
@@ -62,7 +73,15 @@ class FakeDockRepo : ReceivingRepository(throwingProxy(), entryTestJson) {
     val closeResults = mutableMapOf<Int, NetworkResult<Unit>>()
     val closed = mutableListOf<Int>()
 
-    override fun createBatch(warehouseId: Int): Flow<NetworkResult<BatchInfo>> { batchCalls++; return result(batchResults.removeFirst()) }
+    /** 不为 null 时，建批次会挂起到它 complete（模拟请求在途）。 */
+    var batchGate: CompletableDeferred<Unit>? = null
+
+    override fun createBatch(warehouseId: Int): Flow<NetworkResult<BatchInfo>> {
+        batchCalls++
+        val r = batchResults.removeFirst()
+        val gate = batchGate ?: return result(r)
+        return flow { emit(NetworkResult.Loading); gate.await(); emit(r) }
+    }
     override fun createItem(req: CreateItemRequest): Flow<NetworkResult<Int>> { createItemRequests += req; return result(createItemResults.removeFirst()) }
     override fun uploadPhoto(bytes: ByteArray, filename: String): Flow<NetworkResult<String>> { dockUploads++; return result(dockUploadResult) }
     override fun closeBatch(batchId: Int): Flow<NetworkResult<Unit>> { closed += batchId; return result(closeResults[batchId] ?: NetworkResult.Success(Unit)) }

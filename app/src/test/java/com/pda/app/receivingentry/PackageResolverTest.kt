@@ -9,12 +9,20 @@ import com.pda.app.ui.receivingentry.logic.LabelInput
 import com.pda.app.ui.receivingentry.logic.LabelPhotoStatus
 import com.pda.app.ui.receivingentry.logic.PackageLookup
 import com.pda.app.ui.receivingentry.logic.PackageResolver
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.time.LocalDateTime
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class PackageResolverTest {
     private val now = LocalDateTime.of(2026, 12, 3, 10, 0)
     private val entry = FakeEntryRepo()
@@ -113,6 +121,40 @@ class PackageResolverTest {
         assertEquals(listOf(50, 51), dock.createItemRequests.map { it.receivingBatchId })
         assertEquals(listOf(PendingBatch(51, 9)), store.items)
         assertEquals(51, resolver.currentBatchId)
+    }
+
+    @Test
+    fun `cancelled while the batch is being created still tracks it and the restart reuses it`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        dock.batchGate = gate
+        dock.batchResults += NetworkResult.Success(BatchInfo(50, "B-50"))
+        dock.createItemResults += NetworkResult.Success(77)
+
+        val first = launch { resolver.resolve(input(photo = false)) }
+        runCurrent()
+        assertEquals(1, dock.batchCalls)
+        first.cancel()                                   // 重扫 / 退出：createBatch 还在途
+        val restarted = async { resolver.resolve(input(photo = false)) }
+        runCurrent()
+        gate.complete(Unit)                              // 服务器那边批次建好了
+        advanceUntilIdle()
+
+        assertTrue(first.isCancelled)
+        assertEquals(50, resolver.currentBatchId)
+        assertEquals(listOf(PendingBatch(50, 9)), store.items)
+        assertTrue(restarted.await() is PackageLookup.Created)
+        assertEquals(1, dock.batchCalls)
+        assertEquals(listOf(50), dock.createItemRequests.map { it.receivingBatchId })
+    }
+
+    @Test
+    fun `pending store failure keeps the batch in memory and still creates the package`() = runTest {
+        store.addError = IOException("disk full")
+        dock.batchResults += NetworkResult.Success(BatchInfo(50, "B-50"))
+        dock.createItemResults += NetworkResult.Success(77)
+        assertTrue(resolver.resolve(input(photo = false)) is PackageLookup.Created)
+        assertEquals(50, resolver.currentBatchId)
+        assertTrue(store.items.isEmpty())
     }
 
     @Test

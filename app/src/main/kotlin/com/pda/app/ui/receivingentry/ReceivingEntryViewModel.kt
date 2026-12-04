@@ -47,6 +47,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -167,16 +168,21 @@ class ReceivingEntryViewModel @Inject constructor(
         resetForNewPackage()
         _uiState.update { it.copy(label = LabelState(recognizing = true)) }
         launchForPackage("label") {
-            val bytes = async { attempt("prepareForUpload") { encoder.prepareForUpload(file) } }
-            val barcode = async { attempt("decodeTracking") { trackingDecoder.decodeTracking(file) } }
-            val ai = async {
-                attempt("analyzeShipping") {
-                    (dockRepo.analyzeShipping(encoder.compress(file).base64).awaitResult() as? NetworkResult.Success)?.data
+            // coroutineScope 等三个读文件的子任务都结束（含被取消时），finally 再删临时文件。
+            val (merged, photo) = try {
+                coroutineScope {
+                    val bytes = async { attempt("prepareForUpload") { encoder.prepareForUpload(file) } }
+                    val barcode = async { attempt("decodeTracking") { trackingDecoder.decodeTracking(file) } }
+                    val ai = async {
+                        attempt("analyzeShipping") {
+                            (dockRepo.analyzeShipping(encoder.compress(file).base64).awaitResult() as? NetworkResult.Success)?.data
+                        }
+                    }
+                    mergeLabelRecognition(barcode.await(), ai.await(), activeCustomers()) to bytes.await()
                 }
+            } finally {
+                file.delete()
             }
-            val merged = mergeLabelRecognition(barcode.await(), ai.await(), activeCustomers())
-            val photo = bytes.await()
-            file.delete()
             if (merged == null) {
                 _uiState.update { it.copy(label = LabelState(failed = true)) }
                 return@launchForPackage
@@ -225,11 +231,13 @@ class ReceivingEntryViewModel @Inject constructor(
     }
 
     private suspend fun resolvePackage(input: LabelInput) {
-        val next = when (val r = resolver.resolve(input)) {
+        val next = when (val r = attempt("resolvePackage") { resolver.resolve(input) }) {
             is PackageLookup.Found -> PackageState.Ready(r.pkg, created = false, isOld = r.isOld, labelPhoto = r.photo)
             is PackageLookup.Created -> PackageState.Ready(r.pkg, created = true, isOld = false, labelPhoto = r.photo)
             is PackageLookup.LookupFailed -> PackageState.LookupFailed(r.message)
             is PackageLookup.CreateFailed -> PackageState.CreateFailed(r.message)
+            // 意外异常：不能停在 Looking，给员工一个能点「重试」的状态（重试总是先重新查）。
+            null -> PackageState.LookupFailed("")
         }
         _uiState.update { it.copy(pkg = next) }
         refreshCustomer()
@@ -524,8 +532,10 @@ class ReceivingEntryViewModel @Inject constructor(
             }
             is SaveStep.Uncertain -> startVerification(step.pending)
             is SaveStep.Error -> {
+                // 原文可能是英文或异常信息（比如 UnknownHostException），只记日志，界面统一显示中文提示。
+                Log.w(TAG, "save step error: ${step.message}")
                 setPhase(SavePhase.Idle)
-                message(if (step.message.isBlank()) EntryMessage.ErrServer else EntryMessage.Text(step.message))
+                message(EntryMessage.ErrServer)
             }
         }
     }

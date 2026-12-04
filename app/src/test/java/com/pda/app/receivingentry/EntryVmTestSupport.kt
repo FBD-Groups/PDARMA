@@ -28,6 +28,7 @@ import com.pda.app.ui.receivingentry.ProductBarcodeScanner
 import com.pda.app.ui.receivingentry.ReceivingEntryViewModel
 import com.pda.app.ui.receivingentry.logic.BarcodeKind
 import com.pda.app.ui.receivingentry.logic.ScannedBarcode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -65,7 +66,9 @@ class FakeEncoder : ImageEncoder {
 
 class FakeTrackingDecoder : BarcodeDecoder {
     var tracking: String? = null
-    override suspend fun decodeTracking(file: File): String? = tracking
+    /** 不为 null 时，识别会挂起到它 complete。 */
+    var gate: CompletableDeferred<Unit>? = null
+    override suspend fun decodeTracking(file: File): String? { gate?.await(); return tracking }
 }
 
 class FakeProductScanner : ProductBarcodeScanner {

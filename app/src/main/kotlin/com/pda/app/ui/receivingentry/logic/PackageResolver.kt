@@ -10,6 +10,13 @@ import com.pda.app.data.prefs.PendingBatch
 import com.pda.app.data.prefs.PendingBatchStore
 import com.pda.app.data.repository.ReceivingEntryRepository
 import com.pda.app.data.repository.ReceivingRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 
 data class LabelInput(
@@ -54,6 +61,8 @@ class PackageResolver(
     /** 本次进入收货录入自己建的批次；退出时由 ViewModel 交给 PendingBatchCloser 关闭。 */
     var currentBatchId: Int? = null
         private set
+
+    private val batchMutex = Mutex()
 
     /** 本次已经挂过（或确定不用挂）面单照片的包裹。 */
     private val photoHandled = mutableSetOf<Int>()
@@ -132,8 +141,8 @@ class PackageResolver(
                 is NetworkResult.Error ->
                     if (r.code == 409 && attempt == 0) {
                         // 批次已不是 Open（比如被网页端关了）：从列表删掉，换新批次再建。
-                        batchStore.remove(batchId)
-                        currentBatchId = null
+                        if (currentBatchId == batchId) currentBatchId = null
+                        storeSafely("remove batch $batchId") { batchStore.remove(batchId) }
                     } else {
                         return PackageLookup.CreateFailed(r.message)
                     }
@@ -143,17 +152,37 @@ class PackageResolver(
         return PackageLookup.CreateFailed("")
     }
 
-    /** 同一次进入只建一个批次；建成功就加进待关列表。建包裹失败重试时复用。 */
-    private suspend fun ensureBatch(): NetworkResult<Int> {
-        currentBatchId?.let { return NetworkResult.Success(it) }
-        return when (val r = dockRepo.createBatch(warehouseId).awaitResult()) {
-            is NetworkResult.Success -> {
-                currentBatchId = r.data.batchId
-                batchStore.add(PendingBatch(r.data.batchId, warehouseId))
-                NetworkResult.Success(r.data.batchId)
+    /**
+     * 同一次进入只建一个批次；建成功就加进待关列表。建包裹失败重试时复用。
+     * 建批次请求一旦发出就不可取消（重扫 / 退出时 ViewModel 会取消协程），否则服务器建了批次却没人记得关；
+     * 加锁让取消后重新开始的 resolve 等这次结束并复用它，不再建第二个。
+     */
+    private suspend fun ensureBatch(): NetworkResult<Int> = batchMutex.withLock {
+        currentBatchId?.let { return@withLock NetworkResult.Success(it) }
+        val result = withContext(NonCancellable) {
+            when (val r = dockRepo.createBatch(warehouseId).awaitResult()) {
+                is NetworkResult.Success -> {
+                    currentBatchId = r.data.batchId
+                    storeSafely("add batch ${r.data.batchId}") { batchStore.add(PendingBatch(r.data.batchId, warehouseId)) }
+                    NetworkResult.Success(r.data.batchId)
+                }
+                is NetworkResult.Error -> r
+                NetworkResult.Loading -> NetworkResult.Error("")
             }
-            is NetworkResult.Error -> r
-            NetworkResult.Loading -> NetworkResult.Error("")
+        }
+        // 调用方期间被取消：批次已经记下，到此为止，不再接着建包裹。
+        currentCoroutineContext().ensureActive()
+        result
+    }
+
+    /** 待关列表（DataStore）读写失败不影响收货：批次仍由 [currentBatchId] 记着，退出时照样关。 */
+    private suspend fun storeSafely(what: String, block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "pending batch store $what failed: ${e.message}", e)
         }
     }
 }

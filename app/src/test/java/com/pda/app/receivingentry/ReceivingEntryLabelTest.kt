@@ -8,15 +8,18 @@ import com.pda.app.data.api.model.ShippingAnalysis
 import com.pda.app.data.prefs.PendingBatch
 import com.pda.app.ui.receivingentry.PackageState
 import com.pda.app.ui.receivingentry.logic.CustomerSource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -88,6 +91,35 @@ class ReceivingEntryLabelTest {
         advanceUntilIdle()
         assertTrue(vm.uiState.value.pkg is PackageState.Ready)
         assertEquals(2, h.entry.findCalls)
+    }
+
+    @Test
+    fun `unexpected resolver exception ends in a retryable failure`() = runTest {
+        h.entry.packagesResult = NetworkResult.Success(emptyList())
+        h.dock.batchResults += NetworkResult.Success(BatchInfo(50, "B-50"))
+        // createItemResults 故意留空：fake 的 createItem 会抛 NoSuchElementException。
+        val vm = readyVm(h)
+        assertTrue(vm.uiState.value.pkg is PackageState.LookupFailed)
+
+        h.dock.createItemResults += NetworkResult.Success(77)
+        vm.retryPackage()
+        advanceUntilIdle()
+        assertEquals(77, (vm.uiState.value.pkg as PackageState.Ready).pkg.receivingItemId)
+        assertEquals(1, h.dock.batchCalls)
+    }
+
+    @Test
+    fun `label temp file is deleted when the label job is cancelled by a re-scan`() = runTest {
+        h.decoder.gate = CompletableDeferred()
+        val f = h.tempJpg()
+        val vm = h.vm()
+        vm.onLabelCaptured(f)
+        runCurrent()
+        assertTrue(f.exists())
+
+        vm.startManual(TRACKING)
+        advanceUntilIdle()
+        assertFalse(f.exists())
     }
 
     @Test

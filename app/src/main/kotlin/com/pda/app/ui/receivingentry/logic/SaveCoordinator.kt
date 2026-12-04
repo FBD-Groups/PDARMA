@@ -152,7 +152,7 @@ class SaveCoordinator(
             SaveResponse.Uncertain -> SaveStep.Uncertain(ctx)
             is SaveResponse.Rejected -> when {
                 r.code == 401 -> SaveStep.Failed(SaveFailure.SessionExpired)
-                r.code == 403 || isDuplicateSerialMessage(r.message) -> SaveStep.Uncertain(ctx)
+                r.code == 403 || isDuplicateSerialMessage(r.message.trim()) -> SaveStep.Uncertain(ctx)
                 else -> afterRejected(ctx, r, ctx.lastRequestHadReturnOrder, allowAutoRetry = false)
             }
         }

@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.io.IOException
 
 class PendingBatchCloserTest {
 
@@ -43,6 +44,36 @@ class PendingBatchCloserTest {
         closer.closeAll(excludeBatchId = 7)
         assertEquals(listOf(1), dock.closed)
         assertEquals(listOf(PendingBatch(7, 9)), store.items)
+    }
+
+    @Test
+    fun `store failure on one batch does not stop the others`() = runTest {
+        val store = InMemoryPendingBatchStore(listOf(PendingBatch(1, 9), PendingBatch(2, 9))).apply { removeErrors += 1 }
+        val dock = FakeDockRepo()
+        val closer = PendingBatchCloser(store, dock, StandardTestDispatcher(testScheduler))
+        closer.closeAll(excludeBatchId = null)
+        assertEquals(listOf(1, 2), dock.closed)
+        assertEquals(listOf(PendingBatch(1, 9)), store.items)
+    }
+
+    @Test
+    fun `throwing store in the background does not crash and the scope keeps working`() = runTest {
+        val store = InMemoryPendingBatchStore(listOf(PendingBatch(1, 9), PendingBatch(2, 9))).apply {
+            snapshotError = IOException("corrupt")
+            removeErrors += 1
+        }
+        val dock = FakeDockRepo()
+        val closer = PendingBatchCloser(store, dock, StandardTestDispatcher(testScheduler))
+        closer.closeAllInBackground()
+        closer.closeInBackground(1)
+        advanceUntilIdle()
+        assertEquals(listOf(1), dock.closed)
+
+        store.snapshotError = null
+        closer.closeAllInBackground()
+        advanceUntilIdle()
+        assertEquals(listOf(1, 1, 2), dock.closed)
+        assertEquals(listOf(PendingBatch(1, 9)), store.items)
     }
 
     @Test
