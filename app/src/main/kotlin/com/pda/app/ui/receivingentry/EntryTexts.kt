@@ -1,0 +1,38 @@
+package com.pda.app.ui.receivingentry
+
+import com.pda.app.ui.i18n.AppStrings
+import com.pda.app.ui.receivingentry.logic.SaveBlocker
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+private val HHMM = DateTimeFormatter.ofPattern("HH:mm")
+private val MMDD = DateTimeFormatter.ofPattern("MM-dd")
+
+fun LocalDateTime?.hhmm(): String = this?.format(HHMM) ?: "--:--"
+fun LocalDateTime?.mmdd(): String = this?.format(MMDD) ?: "--"
+
+fun EntryMessage.text(s: AppStrings): String = when (this) {
+    EntryMessage.Saved -> s.rcv_saved
+    EntryMessage.SavedReturnOrderMissing -> s.rcv_savedReturnOrderMissing
+    is EntryMessage.CustomerConflict -> s.rcv_customerConflict(name)
+    EntryMessage.CustomerChangeBlocked -> s.rcv_customerChangeBlocked
+    EntryMessage.ErrNoCustomer -> s.rcv_errNoCustomer
+    EntryMessage.ErrProductNotFound -> s.rcv_errProductNotFound
+    EntryMessage.ErrProductAmbiguous -> s.rcv_errProductAmbiguous
+    EntryMessage.ErrNoCode -> s.rcv_errNoCode
+    EntryMessage.ErrAccessories -> s.rcv_errAccessories
+    EntryMessage.PackageGoneSwitched -> s.rcv_errPackageGone
+    EntryMessage.ErrServer -> s.rcv_errServer
+    EntryMessage.NotSavedRetry -> s.rcv_notSavedRetry
+    is EntryMessage.DuplicateSerial -> s.rcv_duplicateSerial(serial)
+    is EntryMessage.Text -> value
+}
+
+fun SaveBlocker.text(s: AppStrings): String = when (this) {
+    SaveBlocker.NoPackage -> s.rcv_blockNoPackage
+    SaveBlocker.MissingCustomer, SaveBlocker.MissingProduct -> s.rcv_blockCustomerProduct
+    SaveBlocker.MissingCode -> s.rcv_blockMissingCode
+    SaveBlocker.CodesClearedNoSerial -> s.rcv_blockCodesCleared
+    SaveBlocker.AccessoriesIncomplete -> s.rcv_blockAccessories
+    SaveBlocker.PhotoUploadFailed -> s.rcv_blockPhotoUpload
+}
