@@ -1,0 +1,121 @@
+package com.pda.app.receivingentry
+
+import com.pda.app.data.api.model.Accessory
+import com.pda.app.data.api.model.AccessoryRequirement
+import com.pda.app.data.api.model.CustomerRef
+import com.pda.app.data.api.model.PackageRow
+import com.pda.app.data.api.model.ProductCandidate
+import com.pda.app.data.api.model.ReturnOrderCandidate
+import com.pda.app.data.api.model.ReturnOrderLine
+import com.pda.app.ui.receivingentry.PackageState
+import com.pda.app.ui.receivingentry.PhotoCategory
+import com.pda.app.ui.receivingentry.ProductState
+import com.pda.app.ui.receivingentry.ReceivingEntryUiState
+import com.pda.app.ui.receivingentry.ReturnOrderState
+import com.pda.app.ui.receivingentry.UnitPhoto
+import com.pda.app.ui.receivingentry.UploadState
+import com.pda.app.ui.receivingentry.logic.BarcodeKind
+import com.pda.app.ui.receivingentry.logic.ChosenCustomer
+import com.pda.app.ui.receivingentry.logic.CustomerSource
+import com.pda.app.ui.receivingentry.logic.LabelPhotoStatus
+import com.pda.app.ui.receivingentry.logic.PhotoRecognition
+import com.pda.app.ui.receivingentry.logic.SaveBlocker
+import com.pda.app.ui.receivingentry.logic.ScannedBarcode
+import com.pda.app.ui.receivingentry.toDraft
+import com.pda.app.ui.receivingentry.withCustomer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class ReceivingEntryUiStateTest {
+    private val pkg = PackageRow(3, "1Z", "UPS", null, null, null, "O", null)
+    private val a1 = ProductCandidate(11, "A1", "E1500")
+
+    private fun photo(id: Long, upc: String? = null, sn: String? = null, upload: UploadState = UploadState.Uploaded("/u$id.jpg"), category: PhotoCategory = PhotoCategory.Product) =
+        UnitPhoto(
+            id = id, file = File("p$id.jpg"), category = category, upload = upload,
+            recognition = if (category == PhotoCategory.Product) PhotoRecognition(
+                listOfNotNull(upc?.let { ScannedBarcode(it, BarcodeKind.UPC_A) }, sn?.let { ScannedBarcode(it, BarcodeKind.CODE_128) })
+            ) else null,
+            recognizing = false
+        )
+
+    private fun ready(customer: CustomerRef? = CustomerRef(7, "Pecron")) = ReceivingEntryUiState(
+        pkg = PackageState.Ready(pkg, created = false, isOld = false, labelPhoto = LabelPhotoStatus.NoPhoto),
+        customer = customer?.let { ChosenCustomer(it, CustomerSource.Label) }
+    )
+
+    @Test
+    fun `codes come from product photos, box photos only count`() {
+        val s = ready().copy(photos = listOf(photo(1, upc = "012345678905"), photo(2, sn = "SN123456"), photo(3, category = PhotoCategory.Box)))
+        assertEquals("012345678905", s.upc)
+        assertEquals("SN123456", s.serial)
+        assertEquals(2, s.productPhotos)
+        assertEquals(1, s.boxPhotos)
+    }
+
+    @Test
+    fun `codes cleared by manual pick hide upc and ean`() {
+        val s = ready().copy(photos = listOf(photo(1, upc = "012345678905")), product = ProductState(selected = a1, pickedManually = true, codesCleared = true))
+        assertNull(s.upc)
+        assertEquals(listOf(SaveBlocker.CodesClearedNoSerial), s.blockers)
+    }
+
+    @Test
+    fun `blockers list everything missing`() {
+        val s = ReceivingEntryUiState(photos = listOf(photo(1, upload = UploadState.Failed)))
+        assertEquals(
+            listOf(SaveBlocker.NoPackage, SaveBlocker.MissingCustomer, SaveBlocker.MissingProduct, SaveBlocker.MissingCode, SaveBlocker.PhotoUploadFailed),
+            s.blockers
+        )
+    }
+
+    @Test
+    fun `accessories required until every one is answered`() {
+        val req = AccessoryRequirement(true, listOf(Accessory("g1", "Cable"), Accessory("g2", "Manual")))
+        val base = ready().copy(photos = listOf(photo(1, upc = "012345678905")), product = ProductState(selected = a1, accessories = req))
+        assertEquals(listOf(SaveBlocker.AccessoriesIncomplete), base.copy(accessoryAnswers = mapOf("g1" to true)).blockers)
+        assertTrue(base.copy(accessoryAnswers = mapOf("g1" to true, "g2" to false)).blockers.isEmpty())
+    }
+
+    @Test
+    fun `return order line follows the selected product sku`() {
+        val ro = ReturnOrderCandidate("r", "RO-1", 7, "Pecron", listOf(ReturnOrderLine("d1", "A1", null, "Unmatched", null)))
+        val s = ready().copy(returnOrders = ReturnOrderState(candidates = listOf(ro)), photos = listOf(photo(1, upc = "012345678905")))
+        assertNull(s.returnOrderLine)
+        assertEquals("d1", s.copy(product = ProductState(selected = a1)).returnOrderLine?.detailId)
+        assertEquals(1, s.unmatchedLines)
+    }
+
+    @Test
+    fun `toDraft carries uploaded urls, product sku and the auto line`() {
+        val ro = ReturnOrderCandidate("r", "RO-1", 7, "Pecron", listOf(ReturnOrderLine("d1", "A1", null, "Unmatched", null)))
+        val s = ready().copy(
+            photos = listOf(photo(1, upc = "012345678905"), photo(2, category = PhotoCategory.Box)),
+            product = ProductState(selected = a1),
+            returnOrders = ReturnOrderState(candidates = listOf(ro)),
+            condition = "Good",
+            customerChangedByOperator = true
+        )
+        val d = s.toDraft()!!
+        assertEquals(3, d.receivingItemId)
+        assertEquals("1Z", d.tracking)
+        assertEquals(listOf("/u1.jpg", "/u2.jpg"), d.photoUrls)
+        assertEquals(11L, d.productId)
+        assertEquals("A1", d.productSku)
+        assertEquals("012345678905", d.upc)
+        assertEquals("Good", d.condition)
+        assertEquals("d1", d.returnOrderDetailId)
+        assertTrue(d.customerChangedByOperator)
+        assertNull(ReceivingEntryUiState().toDraft())
+    }
+
+    @Test
+    fun `withCustomer updates the package row only when ready`() {
+        val s = ready().pkg.withCustomer(CustomerRef(8, "Segway")) as PackageState.Ready
+        assertEquals(8L, s.pkg.customerId)
+        assertEquals(PackageState.Looking, PackageState.Looking.withCustomer(CustomerRef(8, "Segway")))
+    }
+}
