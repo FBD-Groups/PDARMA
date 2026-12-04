@@ -72,6 +72,7 @@ fun ProductCaptureScreen(
     onPhotoNoticeShown: () -> Unit,
     onRetakeLabel: () -> Unit,
     onRetryPackage: () -> Unit,
+    onRetryReturnOrders: () -> Unit,
     onConfirm: () -> Unit
 ) {
     val s = LocalAppStrings.current
@@ -156,7 +157,7 @@ fun ProductCaptureScreen(
             }
         }
         // 拍照前后版面不变：不再在相机下面加张数和缩略图，照片在「相册」里看。
-        StatusPanel(state, retakeLabel, onRetryPackage)
+        StatusPanel(state, retakeLabel, onRetryPackage, onRetryReturnOrders)
         Button(
             onClick = onConfirm,
             enabled = state.photos.isNotEmpty(),
@@ -248,7 +249,7 @@ private fun AlbumButton(count: Int, uploadFailed: Boolean, onClick: () -> Unit) 
  * 提醒横幅、旧包裹等警告会多出几行，面板封顶约三成屏高、里面滚动，不会把相机挤没。
  */
 @Composable
-private fun StatusPanel(state: ReceivingEntryUiState, onRetakeLabel: () -> Unit, onRetryPackage: () -> Unit) {
+private fun StatusPanel(state: ReceivingEntryUiState, onRetakeLabel: () -> Unit, onRetryPackage: () -> Unit, onRetryReturnOrders: () -> Unit) {
     val s = LocalAppStrings.current
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.32f).coerceAtLeast(120f).dp
     Column(
@@ -287,7 +288,8 @@ private fun StatusPanel(state: ReceivingEntryUiState, onRetakeLabel: () -> Unit,
         when {
             state.pkg == PackageState.Idle -> StatusLine(s.rcv_statusReturnOrder, s.rcv_statusPending)
             ro.loading -> StatusLine(s.rcv_statusReturnOrder, s.rcv_recognizing, StatusTone.Busy)
-            ro.failed -> StatusLine(s.rcv_statusReturnOrder, s.rcv_queryFailed, StatusTone.Warn)
+            // 查失败时 ③ 不会出现「下一件」：给「重试」，同一包裹的多件退货单还能接着收。
+            ro.failed -> StatusLine(s.rcv_statusReturnOrder, s.rcv_queryFailed, StatusTone.Warn, s.common_retry, onRetryReturnOrders)
             ro.candidates.isEmpty() -> StatusLine(s.rcv_statusReturnOrder, s.rcv_noReturnOrder)
             else -> StatusLine(s.rcv_statusReturnOrder, s.rcv_returnOrderRemaining(ro.candidates.joinToString("、") { it.number }, state.unmatchedLines))
         }

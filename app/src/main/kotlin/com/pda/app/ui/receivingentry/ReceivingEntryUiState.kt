@@ -128,7 +128,7 @@ sealed interface UncertainHint {
     data object None : UncertainHint
     data class NewUnitAppeared(val time: LocalDateTime?) : UncertainHint
     data object QueryFailed : UncertainHint
-    /** 「退货单那一行已经被匹配，上次很可能已经存上了」：按钮「已保存，下一件」（默认）和「不挂退货单保存」。 */
+    /** 「退货单那一行已经被匹配，上次很可能已经存上了」：按钮「已保存」（默认）和「不挂退货单保存」。 */
     data object ProbablySaved : UncertainHint
     /** 其他退货单 409：显示后端原文（为空时显示本地化的「说明不了」），两个按钮都不设默认。 */
     data class Neutral(val message: String) : UncertainHint
@@ -230,7 +230,8 @@ data class ReceivingEntryUiState(
     val unmatchedLines: Int get() = unmatchedLineCount(returnOrders.candidates)
     /**
      * ③ 的「下一件」只在识别出退货单、而且这一件存完后退货单还有没收的件时出现：
-     * 退货单总共至少 2 行，扣掉这一件要挂的那行后还剩没匹配的行。否则只有「保存」（存完换包裹）。
+     * 所有候选退货单的行加起来至少 2 行，扣掉这一件要挂的那行后还剩没匹配的行。否则只有「保存」（存完换包裹）：
+     * 没有退货单的包裹一次进来收一件（设计 §4 ③）。候选还在查、或者查失败时为 false（③ 另有提示和「重试」）。
      */
     val hasMoreOnReturnOrder: Boolean
         get() {

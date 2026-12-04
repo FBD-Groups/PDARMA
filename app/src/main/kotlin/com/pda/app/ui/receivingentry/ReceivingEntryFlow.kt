@@ -96,13 +96,14 @@ fun ReceivingEntryFlow(onExit: () -> Unit, viewModel: ReceivingEntryViewModel = 
                     onPhotoNoticeShown = viewModel::clearPhotoNotice,
                     onRetakeLabel = { nav.popBackStack("label", inclusive = false) },
                     onRetryPackage = viewModel::retryPackage,
+                    onRetryReturnOrders = viewModel::retryReturnOrders,
                     onConfirm = { nav.navigate("confirm") { launchSingleTop = true } }
                 )
             }
             composable("confirm") {
                 ConfirmScreen(
                     state = state,
-                    // 顶栏返回和「继续拍照」都回 ②（③ 只能从 ② 进来，返回栈是 label → product → confirm）。
+                    // 顶栏返回和「重新拍照」都回 ②（③ 只能从 ② 进来，返回栈是 label → product → confirm）。
                     onBack = { nav.popBackStack("product", inclusive = false) },
                     onRetake = { nav.popBackStack("product", inclusive = false) },
                     onPick = { tab ->
@@ -115,6 +116,7 @@ fun ReceivingEntryFlow(onExit: () -> Unit, viewModel: ReceivingEntryViewModel = 
                     onRotatePhoto = viewModel::rotatePhoto,
                     onDeletePhoto = viewModel::deletePhoto,
                     onPhotoNoticeShown = viewModel::clearPhotoNotice,
+                    onRetryReturnOrders = viewModel::retryReturnOrders,
                     onSave = viewModel::save
                 )
             }
@@ -152,7 +154,7 @@ private fun EntryDialogs(state: ReceivingEntryUiState, vm: ReceivingEntryViewMod
             onDismissRequest = {},
             title = { Text(s.rcv_uncertainTitle) },
             text = { Text(s.rcv_serialAlreadyThere(d.unit.createdAt.hhmm())) },
-            confirmButton = { Button(onClick = { vm.answerSerialFound(true) }) { Text(s.rcv_yesNext) } },
+            confirmButton = { Button(onClick = { vm.answerSerialFound(true) }) { Text(s.rcv_yesSaved) } },
             dismissButton = { TextButton(onClick = { vm.answerSerialFound(false) }) { Text(s.rcv_no) } }
         )
         EntryDialog.SerialQueryFailed -> AlertDialog(
@@ -185,7 +187,7 @@ private fun EntryDialogs(state: ReceivingEntryUiState, vm: ReceivingEntryViewMod
         is EntryDialog.NoSerial -> NoSerialDialog(
             dialog = d,
             busy = state.savePhase == SavePhase.Saving,
-            onSavedNext = vm::confirmUncertainSaved,
+            onAlreadySaved = vm::confirmUncertainSaved,
             onResave = { vm.resaveUncertain(null) },
             onRefresh = vm::refreshUncertain,
             onWithoutReturnOrder = { vm.resaveUncertain(false) }

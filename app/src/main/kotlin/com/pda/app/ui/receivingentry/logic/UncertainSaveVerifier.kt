@@ -23,7 +23,7 @@ sealed interface ResaveOutcome {
     data object QueryFailed : ResaveOutcome
     /** 又是超时 / 502-504 / 403：仍然不确定，这次请求成为新的「超时的那次」。 */
     data class StillUncertain(val pending: UncertainSave) : ResaveOutcome
-    /** 「退货单那一行已经被匹配，上次很可能已经存上了」：按钮「已保存，下一件」（默认）和「不挂退货单保存」。 */
+    /** 「退货单那一行已经被匹配，上次很可能已经存上了」：按钮「已保存」（默认）和「不挂退货单保存」。 */
     data class ProbablySaved(val pending: UncertainSave) : ResaveOutcome
     /** 说明不了存没存上：显示后端原文（没有原文时为空串），按钮同上但都不设默认。 */
     data class Neutral(val pending: UncertainSave, val message: String) : ResaveOutcome

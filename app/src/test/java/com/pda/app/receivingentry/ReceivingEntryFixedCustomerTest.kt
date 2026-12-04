@@ -154,7 +154,7 @@ class ReceivingEntryFixedCustomerTest {
         assertEquals(listOf(SEGWAY), h.entry.customerUpdates)
         assertEquals(1, h.entry.saveRequests.size)
 
-        // 「保存，下一件」回到 ② 后不再问。
+        // 「下一件」存完回到 ② 后不再问。
         val after = vm.uiState.value
         assertNull(after.dialog)
         assertEquals(SEGWAY, after.customer?.customer)

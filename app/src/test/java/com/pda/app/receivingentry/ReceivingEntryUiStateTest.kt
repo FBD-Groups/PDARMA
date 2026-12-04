@@ -109,6 +109,57 @@ class ReceivingEntryUiStateTest {
         assertTrue(other.copy(returnOrders = ReturnOrderState(candidates = listOf(ro(line("d1", "A1"), line("d2", "B2"))))).hasMoreOnReturnOrder)
     }
 
+    private fun roLine(id: String, sku: String, sn: String? = null, status: String = "Unmatched") = ReturnOrderLine(id, sku, sn, status, null)
+
+    @Test
+    fun `next unit counts a line matched by serial even when the sku does not match`() {
+        // 这一件产品 Z9，但 SN 对上 d1（d1 的 SKU 是 A1）。
+        val base = ready().copy(photos = listOf(photo(1, sn = "SN777001")), product = ProductState(selected = ProductCandidate(12, "Z9", "Other")))
+        val two = base.copy(returnOrders = ReturnOrderState(candidates = listOf(ReturnOrderCandidate("r", "RO-1", 7, "Pecron", listOf(roLine("d1", "A1", sn = "sn 777001"), roLine("d2", "B2"))))))
+        assertEquals("d1", two.returnOrderLine?.detailId)
+        assertTrue(two.hasMoreOnReturnOrder)
+        // 另一行已经收过：SN 行就是最后一件
+        val last = base.copy(returnOrders = ReturnOrderState(candidates = listOf(ReturnOrderCandidate("r", "RO-1", 7, "Pecron", listOf(roLine("d1", "A1", sn = "SN777001"), roLine("d2", "B2", status = "Matched"))))))
+        assertEquals("d1", last.returnOrderLine?.detailId)
+        assertFalse(last.hasMoreOnReturnOrder)
+    }
+
+    @Test
+    fun `next unit sums lines across all candidate return orders`() {
+        val base = ready().copy(photos = listOf(photo(1)), product = ProductState(selected = a1))
+        // 两张退货单各一行：每张都只有一行，但加起来两行，这一件挂 RO-1 后 RO-2 还有一件
+        val ro1 = ReturnOrderCandidate("r1", "RO-1", 7, "Pecron", listOf(roLine("d1", "A1")))
+        val ro2 = ReturnOrderCandidate("r2", "RO-2", 7, "Pecron", listOf(roLine("d2", "B2")))
+        val s = base.copy(returnOrders = ReturnOrderState(candidates = listOf(ro1, ro2)))
+        assertEquals("d1", s.returnOrderLine?.detailId)
+        assertEquals(2, s.unmatchedLines)
+        assertTrue(s.hasMoreOnReturnOrder)
+        // RO-2 那一行已经收过：这是最后一件
+        val done = base.copy(returnOrders = ReturnOrderState(candidates = listOf(ro1, ro2.copy(lines = listOf(roLine("d2", "B2", status = "Matched"))))))
+        assertFalse(done.hasMoreOnReturnOrder)
+    }
+
+    @Test
+    fun `next unit counts the UNKNOWN sku wildcard line`() {
+        val base = ready().copy(photos = listOf(photo(1)), product = ProductState(selected = ProductCandidate(12, "Z9", "Other")))
+        fun ro(vararg lines: ReturnOrderLine) = ReturnOrderState(candidates = listOf(ReturnOrderCandidate("r", "RO-1", 7, "Pecron", lines.toList())))
+        // 只有一行通配：这一件挂它，存完就没了
+        val single = base.copy(returnOrders = ro(roLine("d1", "UNKNOWN")))
+        assertEquals("d1", single.returnOrderLine?.detailId)
+        assertFalse(single.hasMoreOnReturnOrder)
+        // 通配行 + 另一行：挂通配行，还剩一行
+        val two = base.copy(returnOrders = ro(roLine("d1", "unknown"), roLine("d2", "B2")))
+        assertEquals("d1", two.returnOrderLine?.detailId)
+        assertTrue(two.hasMoreOnReturnOrder)
+    }
+
+    @Test
+    fun `next unit is hidden while candidates are loading or failed`() {
+        val base = ready().copy(photos = listOf(photo(1)), product = ProductState(selected = a1))
+        assertFalse(base.copy(returnOrders = ReturnOrderState(loading = true)).hasMoreOnReturnOrder)
+        assertFalse(base.copy(returnOrders = ReturnOrderState(failed = true)).hasMoreOnReturnOrder)
+    }
+
     @Test
     fun `toDraft carries uploaded urls, product sku and the auto line`() {
         val ro = ReturnOrderCandidate("r", "RO-1", 7, "Pecron", listOf(ReturnOrderLine("d1", "A1", null, "Unmatched", null)))

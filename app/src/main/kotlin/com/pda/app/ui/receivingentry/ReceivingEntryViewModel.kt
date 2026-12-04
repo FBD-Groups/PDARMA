@@ -311,13 +311,25 @@ class ReceivingEntryViewModel @Inject constructor(
             val r = entryRepo.matchAlertFor(input.tracking, null, null).awaitResult()
             _uiState.update { it.copy(alertPreview = (r as? NetworkResult.Success)?.data) }
         }
+        loadReturnOrders(input.tracking)
+        launchForPackage("package") { resolvePackage(input) }
+    }
+
+    /**
+     * 取退货单候选（loading → candidates / failed）。查的期间 ③ 不能保存（[save]），免得存出去没挂退货单行。
+     * 期间本包裹又存上了一件（保存是查之前就开始的），结果可能比本地标记旧：按失败处理，员工可以再点「重试」。
+     */
+    private fun loadReturnOrders(tracking: String) {
+        val saved = _uiState.value.savedOnPackage
+        _uiState.update { it.copy(returnOrders = ReturnOrderState(loading = true)) }
         launchForPackage("returnOrders") {
-            val r = entryRepo.matchCandidates(input.tracking, warehouseId).awaitResult()
+            val r = attempt("matchCandidates") { entryRepo.matchCandidates(tracking, warehouseId).awaitResult() }
             val fixed = fixedLoad.await()
+            val data = (r as? NetworkResult.Success)?.data
             _uiState.update {
                 it.copy(
-                    returnOrders = if (r is NetworkResult.Success) {
-                        ReturnOrderState(candidates = candidatesForFixedCustomer(r.data, fixed))
+                    returnOrders = if (data != null && it.savedOnPackage == saved) {
+                        ReturnOrderState(candidates = candidatesForFixedCustomer(data, fixed))
                     } else {
                         ReturnOrderState(failed = true)
                     }
@@ -325,7 +337,13 @@ class ReceivingEntryViewModel @Inject constructor(
             }
             refreshCustomer()
         }
-        launchForPackage("package") { resolvePackage(input) }
+    }
+
+    /** ② 退货单行 / ③ 固定区的「重试」：只在候选查询失败时有；保存在途时不重查。 */
+    fun retryReturnOrders() {
+        val tracking = lastLabelInput?.tracking ?: return
+        if (busy || !_uiState.value.returnOrders.failed) return
+        loadReturnOrders(tracking)
     }
 
     /** ② 状态面板的「重试」：查询失败 / 建包裹失败时才有。 */
@@ -746,7 +764,8 @@ class ReceivingEntryViewModel @Inject constructor(
 
     fun save(next: NextAction) {
         val s = _uiState.value
-        if (busy || s.savePhase != SavePhase.Idle || s.dialog != null) return
+        // 退货单候选还在查：不存（③ 上按钮也是灰的），查完才知道这一件挂哪一行。
+        if (busy || s.savePhase != SavePhase.Idle || s.dialog != null || s.returnOrders.loading) return
         nextAction = next
         launchBusy("save", onError = {
             setPhase(SavePhase.Idle)
@@ -1027,7 +1046,7 @@ class ReceivingEntryViewModel @Inject constructor(
         launchVerify { gen -> showNoSerial(p, UncertainHint.None, gen) }
     }
 
-    /** 「已保存，下一件」。重新保存在途时不能点（结果还没回来）。 */
+    /** 核对窗口的「已保存」：按成功处理，去向按当初点的 [nextAction]。重新保存在途时不能点（结果还没回来）。 */
     fun confirmUncertainSaved() {
         val p = pending ?: return
         if (_uiState.value.savePhase == SavePhase.Saving) return

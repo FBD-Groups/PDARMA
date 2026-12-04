@@ -161,7 +161,7 @@ class ReceivingEntryReviewFixesTest {
         assertEquals(SavePhase.Idle, s.savePhase)
         assertEquals(1, s.photos.size)
         assertEquals(listOf(EntryEvent.Message(EntryMessage.ErrServer)), events)
-        // 不确定已结束：「已保存，下一件」不再起作用。
+        // 不确定已结束：「已保存」不再起作用。
         vm.confirmUncertainSaved()
         assertEquals(0, vm.uiState.value.savedOnPackage)
     }

@@ -172,6 +172,8 @@ interface AppStrings {
     val rcv_waitingUploads: String
     val rcv_checkingAlerts: String
     val rcv_saving: String
+    /** ③ 固定区：退货单候选还在查，「下一件」「保存」先置灰。 */
+    val rcv_loadingReturnOrders: String
     val rcv_blockNoPackage: String
     val rcv_blockNoPhotos: String
     val rcv_blockCustomerProduct: String
@@ -208,11 +210,13 @@ interface AppStrings {
     fun rcv_alertOther(serial: String?, rma: String?): String
     val rcv_uncertainTitle: String
     fun rcv_serialAlreadyThere(time: String): String
-    val rcv_yesNext: String
+    /** 核对窗口「是，已保存」：按成功处理，之后去哪按员工点的是「下一件」还是「保存」。 */
+    val rcv_yesSaved: String
     val rcv_no: String
     val rcv_recentUnits: String
     val rcv_noUnits: String
-    val rcv_savedNext: String
+    /** 没有 SN 的核对窗口「已保存」：按成功处理，去向同 [rcv_yesSaved]。 */
+    val rcv_alreadySaved: String
     val rcv_resave: String
     val rcv_refresh: String
     val rcv_saveWithoutReturnOrder: String
@@ -298,7 +302,7 @@ interface AppStrings {
     val rcv_uploading: String
     val rcv_uploadFailedTapRetry: String
     val rcv_rotateFailed: String
-    /** ③ 固定区的「继续拍照」，回到 ②。 */
+    /** ③ 底部按钮行最左边的「重新拍照」，回到 ②。 */
     val rcv_retakePhotos: String
     /** ② 状态面板还没有结果时的中性占位。 */
     val rcv_statusPending: String

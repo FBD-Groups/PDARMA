@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,15 +39,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.pda.app.ui.components.PdaTopBar
 import com.pda.app.ui.i18n.AppLanguage
 import com.pda.app.ui.i18n.LocalAppLanguage
 import com.pda.app.ui.i18n.LocalAppStrings
 import com.pda.app.ui.receivingentry.logic.lineLabel
+import com.pda.app.ui.theme.PdaTheme
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -61,6 +68,7 @@ fun ConfirmScreen(
     onRotatePhoto: (Long) -> Unit,
     onDeletePhoto: (Long) -> Unit,
     onPhotoNoticeShown: () -> Unit,
+    onRetryReturnOrders: () -> Unit,
     onSave: (NextAction) -> Unit
 ) {
     val s = LocalAppStrings.current
@@ -85,7 +93,7 @@ fun ConfirmScreen(
         ) {
             state.alertPreview?.let { AlertBanner(it) }
 
-            // 回 ② 补拍的入口在底部固定区（「继续拍照」），不会随内容滚走。
+            // 回 ② 补拍的入口是底部按钮行的「重新拍照」，不会随内容滚走。
             Text(
                 s.rcv_photoSummary(state.photos.size, state.productPhotos, state.boxPhotos, ReceivingEntryViewModel.MAX_PHOTOS),
                 style = MaterialTheme.typography.labelLarge
@@ -169,9 +177,10 @@ fun ConfirmScreen(
             SavePhase.Checking -> s.rcv_checkingAlerts
             SavePhase.Saving, SavePhase.Verifying -> s.rcv_saving
         }
-        val canSave = state.blockers.isEmpty() && busyText == null
+        // 退货单候选还在查：先不让存。否则存出去没挂退货单行，或者候选一到按钮从两个变三个，点到「下一件」上。
+        val returnOrdersLoading = state.returnOrders.loading
+        val canSave = state.blockers.isEmpty() && busyText == null && !returnOrdersLoading
         // 固定区：不随内容滚动。为什么不能存（第一条原因）和回 ② 的「重新拍照」永远看得见，③ 不会走进死胡同。
-        // 三个按钮一排放最下面：重新拍照 ·（下一件）· 保存。「下一件」只在退货单还有件没收时出现。
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -185,39 +194,23 @@ fun ConfirmScreen(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            busyText?.let {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text(it, style = MaterialTheme.typography.bodyMedium)
-                }
+            busyText?.let { BusyLine(it) }
+            if (returnOrdersLoading) BusyLine(s.rcv_loadingReturnOrders)
+            // 候选查失败时「下一件」永远不会出现：在这里给「重试」（保存在途时不能点）。
+            if (state.returnOrders.failed) {
+                StatusLine(
+                    s.rcv_statusReturnOrder, s.rcv_queryFailed, StatusTone.Warn,
+                    actionLabel = if (busy) null else s.common_retry, onAction = onRetryReturnOrders
+                )
             }
-            val buttonPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
-            val label: @Composable (String) -> Unit = { t ->
-                Text(t, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = onRetake,
-                    enabled = !busy,
-                    contentPadding = buttonPadding,
-                    modifier = Modifier.weight(1f).heightIn(min = 52.dp)
-                ) { label(s.rcv_retakePhotos) }
-                if (state.hasMoreOnReturnOrder) {
-                    FilledTonalButton(
-                        onClick = { onSave(NextAction.NextUnit) },
-                        enabled = canSave,
-                        contentPadding = buttonPadding,
-                        modifier = Modifier.weight(1f).heightIn(min = 52.dp)
-                    ) { label(s.rcv_nextUnit) }
-                }
-                Button(
-                    onClick = { onSave(NextAction.NextPackage) },
-                    enabled = canSave,
-                    contentPadding = buttonPadding,
-                    modifier = Modifier.weight(1f).heightIn(min = 52.dp)
-                ) { label(s.rcv_save) }
-            }
+            ConfirmButtonRow(
+                showNextUnit = state.hasMoreOnReturnOrder,
+                retakeEnabled = !busy,
+                saveEnabled = canSave,
+                onRetake = onRetake,
+                onNextUnit = { onSave(NextAction.NextUnit) },
+                onSave = { onSave(NextAction.NextPackage) }
+            )
         }
     }
 
@@ -235,6 +228,104 @@ fun ConfirmScreen(
         )
     }
 }
+
+/** 固定区里「转圈 + 一行字」：保存进度、查退货单。 */
+@Composable
+private fun BusyLine(text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** 字体放大超过这个倍数，③ 底部按钮的字改小一号。 */
+private const val LARGE_FONT_SCALE = 1.3f
+
+/**
+ * ③ 最下面一排：重新拍照 ·（下一件）· 保存，等宽。「下一件」只在退货单还有件没收时出现。
+ * 三个按钮一排时，320dp 宽、1.5 倍字体下每个按钮只有约 78dp 放字。这个项目的 Compose（BOM 2024.11 = 1.7）
+ * 还没有 TextAutoSize，所以字体放大超过 [LARGE_FONT_SCALE] 倍时改用 12sp 基准、去掉字距、内边距收窄，
+ * 「重新拍照」「Siguiente」不会断成两半；最多两行、居中，两行按词平衡断开（中文按短语，Android 13+）。
+ */
+@Composable
+private fun ConfirmButtonRow(
+    showNextUnit: Boolean,
+    retakeEnabled: Boolean,
+    saveEnabled: Boolean,
+    onRetake: () -> Unit,
+    onNextUnit: () -> Unit,
+    onSave: () -> Unit
+) {
+    val s = LocalAppStrings.current
+    val large = LocalDensity.current.fontScale > LARGE_FONT_SCALE
+    val base = MaterialTheme.typography.labelLarge
+    val textStyle = (if (large) base.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp) else base)
+        .copy(lineBreak = LineBreak.Heading)
+    val buttonPadding = PaddingValues(horizontal = if (large) 4.dp else 6.dp, vertical = 6.dp)
+    val label: @Composable (String) -> Unit = { t ->
+        Text(t, style = textStyle, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+    }
+    val buttonModifier = Modifier.heightIn(min = 52.dp)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = onRetake,
+            enabled = retakeEnabled,
+            contentPadding = buttonPadding,
+            modifier = buttonModifier.weight(1f)
+        ) { label(s.rcv_retakePhotos) }
+        if (showNextUnit) {
+            FilledTonalButton(
+                onClick = onNextUnit,
+                enabled = saveEnabled,
+                contentPadding = buttonPadding,
+                modifier = buttonModifier.weight(1f)
+            ) { label(s.rcv_nextUnit) }
+        }
+        Button(
+            onClick = onSave,
+            enabled = saveEnabled,
+            contentPadding = buttonPadding,
+            modifier = buttonModifier.weight(1f)
+        ) { label(s.rcv_save) }
+    }
+}
+
+/** 预览按 @Preview 的 locale 取界面语言（app 里语言来自设置，不跟系统 locale）。 */
+@Composable
+private fun PreviewWithLocaleStrings(content: @Composable () -> Unit) {
+    val tag = LocalConfiguration.current.locales[0].language
+    val language = AppLanguage.entries.firstOrNull { it.locale.language == tag } ?: AppLanguage.Chinese
+    PdaTheme {
+        CompositionLocalProvider(LocalAppStrings provides language.strings, LocalAppLanguage provides language) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BusyLine(LocalAppStrings.current.rcv_loadingReturnOrders)
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ButtonRowPreviewContent() = PreviewWithLocaleStrings {
+    ConfirmButtonRow(showNextUnit = true, retakeEnabled = true, saveEnabled = true, onRetake = {}, onNextUnit = {}, onSave = {})
+}
+
+@Preview(name = "zh 360dp 1.5x", widthDp = 360, fontScale = 1.5f, locale = "zh", showBackground = true)
+@Composable
+private fun ConfirmButtonRowZh360Preview() = ButtonRowPreviewContent()
+
+@Preview(name = "zh 320dp 1.5x", widthDp = 320, fontScale = 1.5f, locale = "zh", showBackground = true)
+@Composable
+private fun ConfirmButtonRowZh320Preview() = ButtonRowPreviewContent()
+
+@Preview(name = "es 360dp 1.5x", widthDp = 360, fontScale = 1.5f, locale = "es", showBackground = true)
+@Composable
+private fun ConfirmButtonRowEs360Preview() = ButtonRowPreviewContent()
+
+@Preview(name = "es 320dp 1.5x", widthDp = 320, fontScale = 1.5f, locale = "es", showBackground = true)
+@Composable
+private fun ConfirmButtonRowEs320Preview() = ButtonRowPreviewContent()
 
 /** 一行字段。required 且没值：红框 + 「没识别到，请选」，整行可点。 */
 @Composable

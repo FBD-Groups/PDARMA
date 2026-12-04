@@ -56,7 +56,7 @@ class SaveCoordinator(
     /**
      * @param confirmed 当前这一件已经点过「知道了」的提醒（id + 身份）。
      * @param savedOnPackageThisSession 本次在这个包裹上保存成功过（含按「已保存」处理的）。
-     * @param onSubmitting 提醒检查通过、即将发保存请求时回调：界面把按钮文字从「检查收货提醒…」换成「保存中…」（设计 §6.7 规则 2）。
+     * @param onSubmitting 提醒检查通过、即将发保存请求时回调：③ 按钮行上方的进度行从「检查收货提醒…」换成「保存中…」（设计 §6.7 规则 2）。
      */
     suspend fun save(
         draft: UnitDraft,

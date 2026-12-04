@@ -266,15 +266,16 @@ fun AlertsDialog(prompts: List<AlertPrompt>, onAck: () -> Unit, onDismiss: () ->
 
 /**
  * 没有 SN 的核对窗口（设计 §6.5）。按钮随提示变：
- * - 默认 / 新单件 / 查询失败：「已保存，下一件」「重新保存」（没查到单件列表时禁用）「刷新」；
- * - 很可能已存上：「已保存，下一件」（主按钮）「不挂退货单保存」；
+ * - 默认 / 新单件 / 查询失败：「已保存」「重新保存」（没查到单件列表时禁用）「刷新」；
+ * - 很可能已存上：「已保存」（主按钮）「不挂退货单保存」；
  * - 说明不了：同上两个按钮，都不设主按钮。
+ * 「已保存」按成功处理，之后去哪按员工当初点的「下一件」（回 ②）还是「保存」（回 ①）。
  */
 @Composable
 fun NoSerialDialog(
     dialog: EntryDialog.NoSerial,
     busy: Boolean,
-    onSavedNext: () -> Unit,
+    onAlreadySaved: () -> Unit,
     onResave: () -> Unit,
     onRefresh: () -> Unit,
     onWithoutReturnOrder: () -> Unit
@@ -305,15 +306,15 @@ fun NoSerialDialog(
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 when (dialog.hint) {
                     UncertainHint.ProbablySaved -> {
-                        Button(onClick = onSavedNext, enabled = !busy) { Text(s.rcv_savedNext) }
+                        Button(onClick = onAlreadySaved, enabled = !busy) { Text(s.rcv_alreadySaved) }
                         TextButton(onClick = onWithoutReturnOrder, enabled = !busy) { Text(s.rcv_saveWithoutReturnOrder) }
                     }
                     is UncertainHint.Neutral -> {
-                        OutlinedButton(onClick = onSavedNext, enabled = !busy) { Text(s.rcv_savedNext) }
+                        OutlinedButton(onClick = onAlreadySaved, enabled = !busy) { Text(s.rcv_alreadySaved) }
                         OutlinedButton(onClick = onWithoutReturnOrder, enabled = !busy) { Text(s.rcv_saveWithoutReturnOrder) }
                     }
                     else -> {
-                        OutlinedButton(onClick = onSavedNext, enabled = !busy) { Text(s.rcv_savedNext) }
+                        OutlinedButton(onClick = onAlreadySaved, enabled = !busy) { Text(s.rcv_alreadySaved) }
                         OutlinedButton(onClick = onResave, enabled = !busy && dialog.units != null) { Text(s.rcv_resave) }
                         TextButton(onClick = onRefresh, enabled = !busy) { Text(s.rcv_refresh) }
                     }
