@@ -150,6 +150,26 @@ class ReceivingEntryReturnOrderFlowTest {
     }
 
     @Test
+    fun `retry is refused while the uncertain-save check is open`() = runTest {
+        h.entry.candidatesQueue += NetworkResult.Error("offline")
+        h.entry.saveResults += SaveResponse.Uncertain
+        h.entry.unitPages = { _, _ -> NetworkResult.Success(UnitPage(listOf(unit("u1", 3, minute = 1)), 1)) }
+        val vm = readyVm(h)
+        shoot(h, vm, upcCode())
+        assertTrue(vm.uiState.value.returnOrders.failed)
+        h.entry.packageDetails += detail()
+
+        vm.save(NextAction.NextPackage)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.dialog is EntryDialog.NoSerial)
+
+        vm.retryReturnOrders()
+        advanceUntilIdle()
+        assertEquals(1, h.entry.candidatesCalls)
+        assertTrue(vm.uiState.value.returnOrders.failed)
+    }
+
+    @Test
     fun `an uncertain save started with save goes to the label step once taken as saved`() = runTest {
         h.entry.saveResults += SaveResponse.Uncertain
         h.entry.unitPages = { _, _ -> NetworkResult.Success(UnitPage(listOf(unit("u1", 3, minute = 1)), 1)) }

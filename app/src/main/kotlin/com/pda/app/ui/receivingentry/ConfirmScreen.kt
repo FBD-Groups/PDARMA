@@ -245,7 +245,7 @@ private const val LARGE_FONT_SCALE = 1.3f
 /**
  * ③ 最下面一排：重新拍照 ·（下一件）· 保存，等宽。「下一件」只在退货单还有件没收时出现。
  * 三个按钮一排时，320dp 宽、1.5 倍字体下每个按钮只有约 78dp 放字。这个项目的 Compose（BOM 2024.11 = 1.7）
- * 还没有 TextAutoSize，所以字体放大超过 [LARGE_FONT_SCALE] 倍时改用 12sp 基准、去掉字距、内边距收窄，
+ * 还没有 TextAutoSize，所以字体放大到 [LARGE_FONT_SCALE] 倍及以上时改用 12sp 基准、去掉字距、内边距收窄，
  * 「重新拍照」「Siguiente」不会断成两半；最多两行、居中，两行按词平衡断开（中文按短语，Android 13+）。
  */
 @Composable
@@ -258,7 +258,7 @@ private fun ConfirmButtonRow(
     onSave: () -> Unit
 ) {
     val s = LocalAppStrings.current
-    val large = LocalDensity.current.fontScale > LARGE_FONT_SCALE
+    val large = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
     val base = MaterialTheme.typography.labelLarge
     val textStyle = (if (large) base.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp) else base)
         .copy(lineBreak = LineBreak.Heading)
@@ -326,6 +326,10 @@ private fun ConfirmButtonRowEs360Preview() = ButtonRowPreviewContent()
 @Preview(name = "es 320dp 1.5x", widthDp = 320, fontScale = 1.5f, locale = "es", showBackground = true)
 @Composable
 private fun ConfirmButtonRowEs320Preview() = ButtonRowPreviewContent()
+
+@Preview(name = "es 320dp 1.3x", widthDp = 320, fontScale = 1.3f, locale = "es", showBackground = true)
+@Composable
+private fun ConfirmButtonRowEs320Scale13Preview() = ButtonRowPreviewContent()
 
 /** 一行字段。required 且没值：红框 + 「没识别到，请选」，整行可点。 */
 @Composable

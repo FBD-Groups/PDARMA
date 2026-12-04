@@ -342,7 +342,9 @@ class ReceivingEntryViewModel @Inject constructor(
     /** ② 退货单行 / ③ 固定区的「重试」：只在候选查询失败时有；保存在途时不重查。 */
     fun retryReturnOrders() {
         val tracking = lastLabelInput?.tracking ?: return
-        if (busy || !_uiState.value.returnOrders.failed) return
+        val s = _uiState.value
+        // 和 save() 一样：保存 / 核对窗口进行中都不重查，免得结果落到正在核对的这一件上。
+        if (busy || s.savePhase != SavePhase.Idle || s.dialog != null || !s.returnOrders.failed) return
         loadReturnOrders(tracking)
     }
 
