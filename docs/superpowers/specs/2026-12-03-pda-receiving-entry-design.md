@@ -11,7 +11,7 @@
 ## 1. 背景与原则
 
 1. 大部分员工没有 PDA，**用安卓手机代替扫描枪**，相机就是主要的输入方式。
-2. **收货从拍照开始。** 找包裹、建包裹、查收货提醒、查退货单这几步都在后台做，不打断操作员。查到查不到都能继续收货。
+2. **收货从拍照开始。** 找包裹、建包裹、查收货提醒、查退货单这几步都在后台做，拍照过程中不打断操作员。查到查不到都能继续收货。唯一的例外是收货提醒：保存前必须确认看过（见 §6.7）。
 3. **什么都没识别到时，手动输入一个 Tracking 就能开始。**
 4. **填不上的字段不显示。** 确认页只显示识别到的内容，再加上后端要求必须由人补的项。
 5. 不做打印，PDA 目前打不了。
@@ -50,7 +50,7 @@
         └─「保存，换包裹」→ ①
 ```
 
-后台步骤失败时只在 ② 底部显示状态，不弹窗，不挡操作员拍照。只有**保存**时才校验必填项。
+后台步骤失败时只在 ② 底部显示状态，不弹窗，不挡操作员拍照。只有**保存**时才校验必填项，并在命中收货提醒时要求确认（§6.7）。
 
 ## 4. 各屏设计
 
@@ -75,11 +75,11 @@
   - 列表上方显示「已拍 N 张 · 产品 a · 外箱 b · 最多 10 张」。
   - 上限 10 张，对齐网页版 `MAX_PHOTOS_PER_ITEM`。拍满后快门变灰。
 - 面单照片不出现在这个列表里，它属于包裹，不属于这一件。
-- 底部白色面板显示后台进度：Tracking、包裹（含客户和本包裹已收几件）、退货单、产品。每项是 ✓、识别中或未找到，**只显示，不阻塞**。
+- 底部白色面板显示后台进度：Tracking、包裹（含客户和「本次已收 N 件」）、退货单、产品。每项是 ✓、识别中或未找到，**只显示，不阻塞**。
 - 主按钮「拍好了，去确认（N 张）」。
 
 ### ③ 确认保存
-- 收货提醒：命中时显示橙色横幅，点「知道了」调用 acknowledge 接口。**不拦保存**。
+- 收货提醒：已经查到命中时，页面顶部显示橙色横幅和处置说明。点保存时**必须确认看过**才会保存，规则见 §6.7。
 - 照片：缩略图和「补拍」按钮，补拍回到 ②。
 - 「已识别」区只列识别到的项：Tracking、包裹（码头已收 / 新建，第几件）、客户、产品（SKU · 产品名）、SN、退货单（单号 · 第几行）。识别不到的项不显示。
 - 「没识别到，请选」区只在缺的时候出现，用红框标出：
@@ -110,15 +110,14 @@
 |---|---|---|
 | ★ AI 识别面单 | `POST /api/analyze` | mode `shipping`，返回 tracking / carrier / 客户信息 |
 | AI 识别产品 | `POST /api/analyze` | mode `product`，返回 serial_number / upc_code / sku / condition |
-| ★ 传面单照片（新建包裹用） | `POST /api/dock-receiving-photos` | 返回的 url 放进建包裹的 `photoPath` |
+| ★ 传面单照片（新建包裹用） | `POST /api/dock-receiving-photos` | 返回的 url 放进建包裹请求的 `photoPaths: [url]`（列表） |
 | 读包裹状态 | `GET /api/receiving-items/{id}` | 返回 Status，判断是否 Open |
-| 本包裹已收件数 | `GET /api/receiving-unit-details/search?trackingNumber=&warehouseId=&pageSize=1` | 取总数 |
 | 找 Open 包裹 | `GET /api/receiving-batches/open-items/by-tracking?trackingNo=&warehouseId=` | 网页抽屉用的就是这个 |
 | ★ 建批次 | `POST /api/receiving-batches` | 包裹找不到时用 |
 | ★ 建包裹 | `POST /api/receiving-items` | `{ receivingBatchId, trackingNumber, carrier }` |
 | 包裹面单照片 | `POST /api/receiving-items/{id}/photos` | 面单照片挂到包裹上 |
 | 改包裹客户 | `PUT /api/receiving-items/{id}` | `ReceivingItemUpdateRequest`。**全量覆盖**：没带的字段会被清空，必须把读到的 Carrier / Tracking / RMA No. / 工单号 / 托盘号 / Condition / 重量原样带回，只改 `CustomerId` / `CustomerName` |
-| ★ 收货提醒 | `GET /api/receiving-alerts/match`、acknowledge | 沿用 PDA 已有的 `ResponseBody` 解析写法 |
+| ★ 收货提醒 | `GET /api/receiving-alerts/match?trackingNumber=&serialNumber=&rmaNumber=`、acknowledge | 沿用 PDA 已有的 `ResponseBody` 解析写法，规则见 §6.7 |
 | 退货单候选 | `GET /api/return-orders/match-candidates?tracking=&warehouseId=` | |
 | 上传单件照片 | `POST /api/receiving-photos` | multipart，字段名 `files`，返回 `{ urls }` |
 | 产品匹配 | `GET /api/receiving-unit-details/product-match?customerId=&upc=&ean=&sku=` | |
@@ -144,13 +143,14 @@
      - 不是 Open（已作废 / 已派发）：当作找不到，走下一步新建。否则保存一定 409，回到 ① 又会找到同一个包裹，陷入死循环。
    - **找不到**：自动「建批次 + 建包裹」，参照网页抽屉的 `handleCreateNewPackage`。
      - 承运商猜不出就填 `Other`。
-     - 建包裹时直接带上识别到的 `customerId` / `customerName`，以及面单照片（先传 `/api/dock-receiving-photos`，再把 url 放进 `photoPath`，和码头收货一样）。这样省掉后面的 PUT 和挂照片两次调用。
+     - 建包裹时直接带上识别到的 `customerId` / `customerName`，以及面单照片：先传 `/api/dock-receiving-photos`，再在建包裹请求里带 `photoPaths: [url]`（字段是列表，不是 `photoPath`），和码头收货一样。这样省掉后面的 PUT 和挂照片两次调用。验收时要重新读包裹详情，确认照片 URL 确实挂上了。
      - 来源：拍面单的填 `AI`，手动输入的填 `Manual`。
      - 批次：同一次进入收货录入只建一个批次，后面新建的包裹都挂在它下面，避免每个包裹一个批次、留下一堆打开的批次。网页版是每个包裹一个批次。
      - 网页版这里要人确认，PDA 按「不打断」原则直接建。
 3. 已有包裹的面单照片：先传 `/api/receiving-photos`，再 `POST /api/receiving-items/{id}/photos`（`{ urls }`）挂上。这个接口要求包裹是 Open。手动输入 Tracking 时没有面单照片，跳过。
 4. 包裹没有客户时，客户来源按优先级：AI 从面单识别出的客户（非空 id）→ 退货单候选上一致的客户（和网页 `agreedCandidateCustomer` 一样）→ 操作员在 ③a 补选。
-5. 「本包裹已收 N 件」：用 `GET /api/receiving-unit-details/search?trackingNumber=&warehouseId=&pageSize=1` 取总数，每保存一件本地加 1。这个参数是精确匹配还是包含匹配，实现时要确认。
+5. **「本次已收 N 件」**：只计本次在这个包裹上保存成功的件数，纯本地计数。每保存成功一件加 1，换包裹（回到 ①）清零。
+   - 不显示「本包裹一共已收几件」：单件搜索的 `trackingNumber` 是包含匹配（`ReceivingService.cs:1044` 用 `Contains`），会把运单号包含它的其他包裹也算进去；按运单号统计也分不出同一运单号的旧包裹和这次新建的包裹。要准确只能翻页取结果、按 `receivingItemId` 本地计数，本期不为一个数字多做翻页请求。
 
 ### 6.2 产品
 SN / UPC / SKU 的来源（每拍一张产品类照片就在后台跑一次，结果合并，先到的不被后到的空值覆盖）：
@@ -209,7 +209,11 @@ POST /api/return-orders/match-and-receive
 - **配件**：`required-accessories` 返回 `{ productId, productSku, accessories: [{ id, code, name }], confirmRequired }`。
   - `confirmRequired = true`：③ 显示配件区，每项都要点「有 / 缺」，保存时带 `accessoryChecks`。
   - `confirmRequired = false` 或 `accessories` 为空：不显示，不带。
-- **序列化**：共享 `Json` 没开 `encodeDefaults`（`NetworkModule.kt`），Kotlin 里写成默认值的字段**不会被发出去**。`status` 和 `quantity` 必须在构造请求时显式赋值，不能靠默认值。现有 `CreateItemRequest.source = "AI"` 也有同样的问题，`source` 实际没有发出去，实现时一并修。
+- **序列化**：共享 `Json` 没开 `encodeDefaults`（`NetworkModule.kt`）。kotlinx.serialization 比较的是**当前值和字段声明的默认值**，相等就不发，分不出调用方有没有显式传参。所以只在构造时显式写 `status = "Received"` 不够，只要 DTO 里也声明了 `= "Received"`，照样发不出去。
+  - 规则：**必须发出的字段不要声明默认值**（`val status: String`、`val quantity: Int`），由调用方必传；或者在字段上加 `@EncodeDefault(EncodeDefault.Mode.ALWAYS)`。可空、不传就等于 null 的字段，仍然用 `= null` 默认值。
+  - 两个字段影响不同：缺 `quantity` 时后端补成 1（`ReceivingService.cs:1323`），没有影响；缺 `status` 时后端存 null，**保存照样返回 201，但单件状态是错的**。
+  - 现有 `CreateItemRequest.source = "AI"` 同理：传 `"Manual"` 能发出去，传 `"AI"` 反而发不出去。按同一规则修。
+  - 验收看**实际发出的 JSON**（MockWebServer 取请求体断言），不能只检查 Kotlin 对象的值。
 
 保存顺序：
 1. 照片拍完就在后台上传，保存时等所有上传完成。
@@ -238,6 +242,21 @@ POST /api/return-orders/match-and-receive
 | 401 | 沿用 `SessionManager.expire()`，跳回登录页 |
 | 后台查询失败 | 只在 ② 的状态里显示「未找到 / 失败」，保存时再拦 |
 | 照片上传失败 | 缩略图上显示重试图标，保存时提示有照片没传上 |
+
+### 6.7 收货提醒（保存前必须确认）
+
+后端保存单件时会自动把匹配到的提醒标成 Received（`ReceivingService.cs:1331` 的 `MarkReceivingAlertReceivedAsync`），不管员工有没有看过。所以数据库里的 Received 不能证明员工看过处置说明，**必须由 PDA 在保存前拦住**。规则和 PDA 现有码头收货的提醒门禁一致（`DockReceivingViewModel.gateOnReceivingAlert`）：
+
+1. **什么时候查**
+   - 拿到 Tracking 后在后台查一次（`match?trackingNumber=`），命中就在 ② 的状态区和 ③ 顶部显示横幅。
+   - 点保存时，用 Tracking + 本件 SN + 包裹 RMA No. 再查一次，因为按 SN 的提醒要到这一步才查得到。
+2. **点保存时**
+   - 先等提醒查询结束。查询期间保存按钮显示「检查收货提醒…」，不能重复点。
+   - 命中且还没确认：弹窗显示处置说明，只有「知道了」一个按钮。点了才调用 acknowledge 并继续保存；关掉弹窗不保存。
+   - 横幅上点过「知道了」的同一条提醒，保存时不再弹。
+3. **查询失败**：当作没有提醒，照常保存。和码头收货一致：网络问题不能挡收货。
+4. acknowledge 是尽力而为的尾随调用，失败不影响保存。
+5. 拍照过程中不弹窗，只在保存这一步拦。
 
 ## 7. 我的收货统计
 
@@ -268,11 +287,11 @@ POST /api/return-orders/match-and-receive
 
 后端按页面权限放行，用手机收货的账号需要这些权限：
 - `receiving`：产品匹配、产品候选、配件、保存。`match-and-receive` 要求这个权限。
-- `dock-receiving`：建批次、建包裹。现有码头收货已经要求这个权限。
+- `dock-receiving`：建批次、建包裹（`ReceivingEndpoints.cs:24, 75` 只认这个权限）。
+- **收货录入要求两个权限都有。** 只有 `receiving` 的账号收已有包裹能成功，但扫到没有包裹记录的运单时，建包裹会 403，而且要等拍完产品照片才发现。所以 `receiving` 和 `dock-receiving` 缺任何一个，首页都不显示「收货录入」磁贴。本期不做「只有 receiving 也能收已有包裹」的分支。
 - `reports`：`daily-throughput`。**普通收货员可能没有这个权限。**
   - 登录返回的 `allowedPages` 里已经有页面权限，进页面前就判断，不用等接口返回 403。
   - 没有 `reports` 时：「我的收货」显示「没有报表权限，请联系管理员」，首页不显示「今日我的收货」卡片，收货录入照常可用。
-  - 没有 `receiving` 时：首页不显示「收货录入」磁贴。
 
 ## 9. 代码结构（遵循 CLAUDE.md）
 
@@ -311,8 +330,10 @@ ui/mystats/          MyStatsScreen + MyStatsViewModel + MyStatsUiState
   - 没有客户的包裹（补选客户）；
   - 产品对不上（补选产品）；
   - 必须确认配件的产品；
-  - 命中收货提醒；
-  - 同一包裹连收 2 件；
+  - 命中收货提醒：按 Tracking 命中、按 SN 命中、提醒查询还没返回就点保存、提醒查询失败；
+  - 同一包裹连收 2 件，「本次已收」从 1 变 2，换包裹后清零；
+  - 新建包裹后重新读包裹详情，确认面单照片挂上了；
+  - 两个权限都有的账号（能用）、只有 `receiving` 的账号（看不到入口）；
   - 同一包裹录入重复 SN；
   - 已作废包裹的 Tracking（应自动新建包裹）；
   - 退货单上多条相同 SKU 的占位行，连收多件依次匹配；
