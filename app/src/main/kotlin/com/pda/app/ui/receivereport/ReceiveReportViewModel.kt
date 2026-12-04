@@ -315,8 +315,8 @@ class ReceiveReportViewModel @Inject constructor(
      * 新录入数 unseenTop = total - [productKnownTotal]，已加载的行在当前列表里位于 [unseenTop, unseenTop + 已加载条数)，
      * 这一页 [offset, offset + 条数) 与之重叠的条数就是应有的「已见过」条数。
      * total 变小、unseenTop 为负，或实际见过的条数不等于应有的，都说明有作废或改动。
-     * 看不出来的只有「本页之前的作废恰好被等量新录入抵消」，这种情况 total 已含新录入、静默刷新时
-     * [mergeFreshFirstPage] 的等式必然不成立，仍会整页替换。
+     * 看不出来的是「本页之前有作废、但新录入不少于作废数」：这时本页仍从已加载的行里开始，不会漏行，
+     * 只会暂留已作废的行；静默刷新时 [mergeFreshFirstPage] 的等式必然不成立，会整页替换。
      */
     private fun pageIsConsistent(page: RecentEntryPage, pageNumber: Int): Boolean {
         val growth = page.total - productTotal
