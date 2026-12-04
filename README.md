@@ -1,6 +1,6 @@
 # FBDRMA (PDA)
 
-**Android 下载试用：** [PDARMA-v2.0.apk](https://github.com/FBD-Groups/PDARMA/releases/download/v2.0/PDARMA-v2.0.apk)  
+**Android 下载试用：** [PDARMA-v2.1.apk](https://github.com/FBD-Groups/PDARMA/releases/download/v2.1/PDARMA-v2.1.apk)  
 （[全部 Releases](https://github.com/FBD-Groups/PDARMA/releases)）
 
 Android 手持终端应用，对接 RMA 后端 API，用于仓库现场作业（收货、盘点等）。
