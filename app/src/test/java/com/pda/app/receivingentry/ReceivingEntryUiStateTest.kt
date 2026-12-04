@@ -115,6 +115,12 @@ class ReceivingEntryUiStateTest {
     }
 
     @Test
+    fun `a unit without photos cannot be saved even with package, customer and product`() {
+        val s = ready().copy(product = ProductState(selected = a1))
+        assertEquals(listOf(SaveBlocker.NoPhotos), s.blockers)
+    }
+
+    @Test
     fun `a stale upload result from an older revision is ignored`() {
         val p = photo(1, upload = UploadState.Uploading).copy(revision = 2)
         assertEquals(p, p.withUploadResult(1, "/old.jpg"))

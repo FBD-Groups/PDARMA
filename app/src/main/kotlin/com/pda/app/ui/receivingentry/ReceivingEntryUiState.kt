@@ -29,6 +29,12 @@ import java.time.LocalDateTime
 /** 只在 PDA 本地用来计数和显示，后端只存 URL 列表（设计 §6.5 末尾）。 */
 enum class PhotoCategory { Product, Box }
 
+/** 照片查看器里显示的一次性提示（放在状态里，由查看器显示后清掉；全局 Snackbar 在全屏查看器下面看不见）。 */
+enum class PhotoNotice {
+    /** 旋转失败（读不了 / 写不了图），照片保持原样。 */
+    RotateFailed
+}
+
 sealed interface UploadState {
     data object Uploading : UploadState
     data class Uploaded(val url: String) : UploadState
@@ -166,8 +172,6 @@ sealed interface EntryMessage {
     data object FixedCheckFailed : EntryMessage
     /** 固定客户下保存时发现包裹刚有人收了单件、客户改不了：这件没保存，已退回 ①。 */
     data object FixedCustomerChangeBlocked : EntryMessage
-    /** 查看器里旋转照片失败（读不了 / 写不了图），照片保持原样。 */
-    data object RotateFailed : EntryMessage
     /** 只放后端错误体里的原文（后端本身是中文的提示，或者没法归类的 400 / 409）；兜底 / 异常文字不能放这里。 */
     data class Text(val value: String) : EntryMessage
 }
@@ -206,7 +210,8 @@ data class ReceivingEntryUiState(
     val accessoryError: Boolean = false,
     val savePhase: SavePhase = SavePhase.Idle,
     val dialog: EntryDialog? = null,
-    val pick: PickState = PickState()
+    val pick: PickState = PickState(),
+    val photoNotice: PhotoNotice? = null
 ) {
     val packageRow: PackageRow? get() = (pkg as? PackageState.Ready)?.pkg
     /** ③a 提供的页签：固定客户时客户不能改，只剩产品（设置页设计 §3.6）。 */
@@ -227,6 +232,7 @@ data class ReceivingEntryUiState(
         get() = saveBlockers(
             DraftCheck(
                 hasPackage = packageRow != null,
+                hasPhotos = photos.isNotEmpty(),
                 customerId = customer?.customer?.id,
                 productId = product.selected?.productId,
                 accessoriesRequired = product.accessories?.confirmRequired == true,

@@ -106,7 +106,7 @@ private class FakeCustomerRepository(
 private class FakeImageEncoder : ImageEncoder {
     override suspend fun prepareForUpload(file: File) = byteArrayOf(9, 9, 9)
     override suspend fun compress(file: File) = CompressedImage(byteArrayOf(1, 2, 3), "BASE64")
-    override suspend fun rotate90(file: File): File = file
+    override suspend fun rotate90(source: File, target: File) = Unit
 }
 
 private class FakeBarcodeDecoder(private val result: String? = null) : BarcodeDecoder {

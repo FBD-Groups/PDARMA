@@ -75,13 +75,17 @@ fun accessoryChecks(req: AccessoryRequirement?, answers: Map<String, Boolean>): 
  * （`ReceivingProductMatcher`）；没选产品时 [MissingProduct] 已经拦住（设计 §4 ③、§6.2）。
  */
 enum class SaveBlocker {
-    NoPackage, MissingCustomer, MissingProduct,
+    NoPackage,
+    /** 一张照片都没有（比如在 ③ 的查看器里删光了）：单件必须有照片。 */
+    NoPhotos,
+    MissingCustomer, MissingProduct,
     AccessoriesIncomplete,
     PhotoUploadFailed
 }
 
 data class DraftCheck(
     val hasPackage: Boolean,
+    val hasPhotos: Boolean,
     val customerId: Long?,
     val productId: Long?,
     val accessoriesRequired: Boolean,
@@ -92,6 +96,7 @@ data class DraftCheck(
 
 fun saveBlockers(c: DraftCheck): List<SaveBlocker> = buildList {
     if (!c.hasPackage) add(SaveBlocker.NoPackage)
+    if (!c.hasPhotos) add(SaveBlocker.NoPhotos)
     if (c.customerId == null) add(SaveBlocker.MissingCustomer)
     if (c.productId == null) add(SaveBlocker.MissingProduct)
     if (c.accessoriesRequired && c.accessoryIds.any { it !in c.accessoryAnswers }) add(SaveBlocker.AccessoriesIncomplete)

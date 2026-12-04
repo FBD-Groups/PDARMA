@@ -2,12 +2,15 @@ package com.pda.app.receivingentry
 
 import com.pda.app.data.NetworkResult
 import com.pda.app.data.api.model.SaveResponse
+import androidx.lifecycle.ViewModelStore
 import com.pda.app.ui.receivingentry.EntryEvent
-import com.pda.app.ui.receivingentry.EntryMessage
 import com.pda.app.ui.receivingentry.NextAction
 import com.pda.app.ui.receivingentry.PhotoCategory
+import com.pda.app.ui.receivingentry.PhotoNotice
+import com.pda.app.ui.receivingentry.PickTab
 import com.pda.app.ui.receivingentry.SavePhase
 import com.pda.app.ui.receivingentry.UploadState
+import com.pda.app.ui.receivingentry.logic.SaveBlocker
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -158,7 +161,7 @@ class ReceivingEntryRotateTest {
     }
 
     @Test
-    fun `failed rotation keeps the photo and its upload and says so`() = runTest {
+    fun `failed rotation keeps the photo, deletes the half-written file and tells the viewer`() = runTest {
         val vm = readyVm(h)
         vm.setCategory(PhotoCategory.Box)
         val original = shoot(h, vm)
@@ -171,9 +174,76 @@ class ReceivingEntryRotateTest {
         val after = vm.uiState.value.photos.single()
         assertEquals(original, after.file)
         assertTrue(original.exists())
+        assertFalse(h.encoder.rotatedOutputs.single().exists())
         assertEquals(before.upload, after.upload)
         assertEquals(1, h.entry.unitUploads)
-        assertEquals(listOf<EntryEvent>(EntryEvent.Message(EntryMessage.RotateFailed)), events)
+        // 提示放在状态里由查看器自己显示（Snackbar 在全屏查看器下面看不见），不走事件。
+        assertEquals(PhotoNotice.RotateFailed, vm.uiState.value.photoNotice)
+        assertTrue(events.isEmpty())
+        vm.clearPhotoNotice()
+        assertNull(vm.uiState.value.photoNotice)
+    }
+
+    @Test
+    fun `leaving the unit mid-rotate deletes the file being written`() = runTest {
+        val vm = readyVm(h)
+        vm.setCategory(PhotoCategory.Box)
+        val original = shoot(h, vm)
+        h.encoder.rotateGate = CompletableDeferred()
+        vm.rotatePhoto(vm.uiState.value.photos.single().id)
+        advanceUntilIdle()
+        val target = h.encoder.rotatedOutputs.single()
+        assertTrue(target.exists())
+
+        vm.discardUnit()
+        advanceUntilIdle()
+        assertFalse(target.exists())
+        assertFalse(original.exists())
+        assertTrue(vm.uiState.value.photos.isEmpty())
+    }
+
+    @Test
+    fun `closing the flow mid-rotate deletes the file being written`() = runTest {
+        val store = ViewModelStore()
+        val vm = h.vmIn(store)
+        vm.startManual(TRACKING)
+        advanceUntilIdle()
+        vm.setCategory(PhotoCategory.Box)
+        shoot(h, vm)
+        h.encoder.rotateGate = CompletableDeferred()
+        vm.rotatePhoto(vm.uiState.value.photos.single().id)
+        advanceUntilIdle()
+        val target = h.encoder.rotatedOutputs.single()
+
+        store.clear()
+        advanceUntilIdle()
+        assertFalse(target.exists())
+    }
+
+    @Test
+    fun `deleting every photo on confirm blocks saving and goes back to capture`() = runTest {
+        h.entry.matchResult = NetworkResult.Success(emptyList())
+        h.entry.optionsResult = NetworkResult.Success(listOf(A1, B2))
+        h.entry.packageDetails += detail()
+        h.entry.saveResults += SaveResponse.Created
+        val vm = readyVm(h)
+        shoot(h, vm)
+        shoot(h, vm)
+        vm.openPick(PickTab.Product)
+        advanceUntilIdle()
+        vm.pickProduct(B2)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.blockers.isEmpty())
+        val events = collectEvents(vm)
+
+        vm.uiState.value.photos.map { it.id }.forEach(vm::deletePhoto)
+        advanceUntilIdle()
+        assertEquals(listOf(SaveBlocker.NoPhotos), vm.uiState.value.blockers)
+        assertEquals(listOf<EntryEvent>(EntryEvent.GoProduct), events)
+
+        vm.save(NextAction.NextUnit)
+        advanceUntilIdle()
+        assertTrue(h.entry.saveRequests.isEmpty())
     }
 
     @Test

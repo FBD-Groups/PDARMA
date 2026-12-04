@@ -71,7 +71,7 @@ class DraftRulesTest {
     @Test
     fun `save blockers`() {
         val ok = DraftCheck(
-            hasPackage = true, customerId = 7, productId = 11,
+            hasPackage = true, hasPhotos = true, customerId = 7, productId = 11,
             accessoryIds = listOf("a1"), accessoryAnswers = mapOf("a1" to true),
             accessoriesRequired = true, photoUploadFailed = false
         )
@@ -79,6 +79,7 @@ class DraftRulesTest {
         assertEquals(listOf(SaveBlocker.NoPackage), saveBlockers(ok.copy(hasPackage = false)))
         assertEquals(listOf(SaveBlocker.MissingCustomer, SaveBlocker.MissingProduct), saveBlockers(ok.copy(customerId = null, productId = null)))
         assertEquals(listOf(SaveBlocker.MissingProduct), saveBlockers(ok.copy(productId = null)))
+        assertEquals(listOf(SaveBlocker.NoPhotos), saveBlockers(ok.copy(hasPhotos = false)))
         assertEquals(listOf(SaveBlocker.AccessoriesIncomplete), saveBlockers(ok.copy(accessoryAnswers = emptyMap())))
         assertTrue(saveBlockers(ok.copy(accessoryAnswers = emptyMap(), accessoriesRequired = false)).isEmpty())
         assertEquals(listOf(SaveBlocker.PhotoUploadFailed), saveBlockers(ok.copy(photoUploadFailed = true)))

@@ -93,6 +93,7 @@ fun ReceivingEntryFlow(onExit: () -> Unit, viewModel: ReceivingEntryViewModel = 
                     onDeletePhoto = viewModel::deletePhoto,
                     onRotatePhoto = viewModel::rotatePhoto,
                     onRetryUpload = viewModel::retryUpload,
+                    onPhotoNoticeShown = viewModel::clearPhotoNotice,
                     onRetakeLabel = { nav.popBackStack("label", inclusive = false) },
                     onRetryPackage = viewModel::retryPackage,
                     onConfirm = { nav.navigate("confirm") { launchSingleTop = true } }
@@ -113,6 +114,7 @@ fun ReceivingEntryFlow(onExit: () -> Unit, viewModel: ReceivingEntryViewModel = 
                     onRetryUpload = viewModel::retryUpload,
                     onRotatePhoto = viewModel::rotatePhoto,
                     onDeletePhoto = viewModel::deletePhoto,
+                    onPhotoNoticeShown = viewModel::clearPhotoNotice,
                     onSave = viewModel::save
                 )
             }

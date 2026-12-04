@@ -11,6 +11,10 @@ private val MMDD = DateTimeFormatter.ofPattern("MM-dd")
 fun LocalDateTime?.hhmm(): String = this?.format(HHMM) ?: "--:--"
 fun LocalDateTime?.mmdd(): String = this?.format(MMDD) ?: "--"
 
+fun PhotoNotice.text(s: AppStrings): String = when (this) {
+    PhotoNotice.RotateFailed -> s.rcv_rotateFailed
+}
+
 fun EntryMessage.text(s: AppStrings): String = when (this) {
     EntryMessage.Saved -> s.rcv_saved
     EntryMessage.SavedReturnOrderMissing -> s.rcv_savedReturnOrderMissing
@@ -31,13 +35,13 @@ fun EntryMessage.text(s: AppStrings): String = when (this) {
     EntryMessage.FixedCustomerLocked -> s.rcv_fixedCustomerLocked
     EntryMessage.FixedCheckFailed -> s.rcv_fixedCheckFailed
     EntryMessage.FixedCustomerChangeBlocked -> s.rcv_fixedCustomerChangeBlocked
-    EntryMessage.RotateFailed -> s.rcv_rotateFailed
     is EntryMessage.Text -> value
 }
 
 /** [fixedCustomer] 为 true 时客户不由员工选：缺客户只可能是包裹还没到，缺产品只提示产品。 */
 fun SaveBlocker.text(s: AppStrings, fixedCustomer: Boolean = false): String = when (this) {
     SaveBlocker.NoPackage -> s.rcv_blockNoPackage
+    SaveBlocker.NoPhotos -> s.rcv_blockNoPhotos
     SaveBlocker.MissingCustomer -> if (fixedCustomer) s.rcv_fixedWaitingPackage else s.rcv_blockCustomerProduct
     SaveBlocker.MissingProduct -> if (fixedCustomer) s.rcv_blockProduct else s.rcv_blockCustomerProduct
     SaveBlocker.AccessoriesIncomplete -> s.rcv_blockAccessories

@@ -23,8 +23,10 @@ interface ImageEncoder {
     suspend fun compress(file: File): CompressedImage
 
     /**
-     * 顺时针转 90° 写成一个**新**文件（新文件名，界面按文件缓存的图会刷新），原文件不动、由调用方删。
-     * 先按 EXIF 转正、降采样到不超过上传用的尺寸，新文件不带方向标记。
+     * 把 [source] 顺时针转 90° 写到 [target]（调用方给新文件名，界面按路径缓存的图会刷新）；[source] 不动。
+     * 无损、保留原分辨率：复制文件后把 EXIF 方向转 90°。上传（≤3MB 原样带 EXIF，更大时缩边前按 EXIF 转正）、
+     * AI 压缩和界面显示都按 EXIF 方向来。写不了 EXIF 的格式（比如相册里的 HEIC）才解码、转、重新编码成 JPEG。
+     * 失败时抛异常，[target] 可能已经写了一半，由调用方删。
      */
-    suspend fun rotate90(file: File): File
+    suspend fun rotate90(source: File, target: File)
 }

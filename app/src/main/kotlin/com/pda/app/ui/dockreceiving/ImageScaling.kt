@@ -29,3 +29,28 @@ fun scaledSize(srcWidth: Int, srcHeight: Int, maxEdge: Int): Pair<Int, Int> {
     val h = max(1, (srcHeight * scale).roundToInt())
     return w to h
 }
+
+/**
+ * 只为显示解码（查看器 / 缩略图）：最大的 2 的幂 s，使降采样后最长边仍不小于 [target] 的 2/3。
+ * 结果落在目标的约 0.67–1.5 倍之间，不再额外缩放，省一次大图分配。
+ */
+fun displaySampleSize(srcWidth: Int, srcHeight: Int, target: Int): Int {
+    val longest = max(srcWidth, srcHeight)
+    var sample = 1
+    while (longest / (sample * 2) * 3 >= target * 2) sample *= 2
+    return sample
+}
+
+/**
+ * 图片顺时针转 90° 后的 EXIF 方向值（和 androidx `ExifInterface.rotate(90)` 一致）：
+ * 不翻转 1 → 6 → 3 → 8 → 1，翻转 2 → 7 → 4 → 5 → 2；未定义 / 不认识的按 1（正常）处理。
+ */
+fun exifOrientationAfterRotate90(orientation: Int): Int {
+    val plain = listOf(1, 6, 3, 8)
+    val flipped = listOf(2, 7, 4, 5)
+    return when (orientation) {
+        in plain -> plain[(plain.indexOf(orientation) + 1) % 4]
+        in flipped -> flipped[(flipped.indexOf(orientation) + 1) % 4]
+        else -> 6
+    }
+}

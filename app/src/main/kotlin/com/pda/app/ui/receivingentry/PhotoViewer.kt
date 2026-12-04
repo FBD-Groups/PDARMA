@@ -23,6 +23,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
@@ -35,6 +36,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +47,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,10 +63,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.pda.app.ui.dockreceiving.applyExifOrientation
-import com.pda.app.ui.dockreceiving.calculateInSampleSize
-import com.pda.app.ui.dockreceiving.scaledSize
+import com.pda.app.ui.dockreceiving.displaySampleSize
 import com.pda.app.ui.i18n.LocalAppStrings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -74,6 +78,8 @@ private const val TAG = "PDA/PhotoViewer"
  *
  * [onAddFromGallery] 非空时底部多一个「从手机相册添加」（只有 ② 有），[canAdd] 控制它能不能点。
  * [actionsEnabled] 为 false（③ 保存在途）时旋转 / 删除 / 重传都禁用，只能看。
+ * [notice] 是要在查看器里提示的一句话（比如旋转失败）：查看器用自己的 Snackbar 显示后调 [onNoticeShown] 清掉，
+ * 外面的 Snackbar 压在全屏查看器下面看不见。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -86,9 +92,22 @@ fun PhotoViewer(
     onRetry: (Long) -> Unit,
     onDismiss: () -> Unit,
     onAddFromGallery: (() -> Unit)? = null,
-    canAdd: Boolean = false
+    canAdd: Boolean = false,
+    notice: String? = null,
+    onNoticeShown: () -> Unit = {}
 ) {
     val s = LocalAppStrings.current
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    // 先清掉状态里的提示再显示：同样的失败再来一次也会再提示；Snackbar 在查看器自己的 scope 里显示完。
+    LaunchedEffect(notice) {
+        val text = notice ?: return@LaunchedEffect
+        onNoticeShown()
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(text)
+        }
+    }
     val initialPage = remember { photos.indexOfFirst { it.id == startPhotoId }.coerceAtLeast(0) }
     val pager = rememberPagerState(initialPage = initialPage) { photos.size }
     var confirmDelete by remember { mutableStateOf<Long?>(null) }
@@ -115,53 +134,56 @@ fun PhotoViewer(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Column(Modifier.fillMaxSize().background(Color.Black)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    current?.let { p ->
-                        s.rcv_viewerCounter(
-                            photos.indexOf(p) + 1, photos.size,
-                            if (p.category == PhotoCategory.Product) s.rcv_categoryProduct else s.rcv_categoryBox
-                        )
-                    } ?: s.rcv_photos,
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = s.rcv_viewerClose, tint = Color.White)
-                }
-            }
-
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (photos.isEmpty()) {
-                    Text(s.rcv_viewerEmpty, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
-                } else {
-                    HorizontalPager(
-                        state = pager,
-                        key = { i -> photos.getOrNull(i)?.id ?: -i.toLong() },
-                        beyondViewportPageCount = 1,
-                        modifier = Modifier.fillMaxSize()
-                    ) { page ->
-                        photos.getOrNull(page)?.let { ViewerPage(it, maxEdgePx) }
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().background(Color.Black)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        current?.let { p ->
+                            s.rcv_viewerCounter(
+                                photos.indexOf(p) + 1, photos.size,
+                                if (p.category == PhotoCategory.Product) s.rcv_categoryProduct else s.rcv_categoryBox
+                            )
+                        } ?: s.rcv_photos,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = s.rcv_viewerClose, tint = Color.White)
                     }
                 }
-            }
 
-            ViewerActions(
-                photo = current,
-                actionsEnabled = actionsEnabled,
-                onRotate = onRotate,
-                onAskDelete = { confirmDelete = it },
-                onRetry = onRetry,
-                onAddFromGallery = onAddFromGallery,
-                canAdd = canAdd
-            )
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    if (photos.isEmpty()) {
+                        Text(s.rcv_viewerEmpty, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
+                    } else {
+                        HorizontalPager(
+                            state = pager,
+                            key = { i -> photos.getOrNull(i)?.id ?: -i.toLong() },
+                            beyondViewportPageCount = 1,
+                            modifier = Modifier.fillMaxSize()
+                        ) { page ->
+                            photos.getOrNull(page)?.let { ViewerPage(it, maxEdgePx) }
+                        }
+                    }
+                }
+
+                ViewerActions(
+                    photo = current,
+                    actionsEnabled = actionsEnabled,
+                    onRotate = onRotate,
+                    onAskDelete = { confirmDelete = it },
+                    onRetry = onRetry,
+                    onAddFromGallery = onAddFromGallery,
+                    canAdd = canAdd
+                )
+            }
+            SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter).padding(top = 56.dp))
         }
 
         confirmDelete?.let { id ->
@@ -182,12 +204,16 @@ fun PhotoViewer(
 
 @Composable
 private fun ViewerPage(photo: UnitPhoto, maxEdgePx: Int) {
-    val bmp = rememberPhotoBitmap(photo.file, maxEdgePx)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        if (bmp == null) {
-            CircularProgressIndicator(color = Color.White)
-        } else {
-            Image(bmp, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        when (val b = rememberPhotoBitmap(photo.file, maxEdgePx)) {
+            PhotoBitmap.Loading -> CircularProgressIndicator(color = Color.White)
+            PhotoBitmap.Failed -> Icon(
+                Icons.Default.BrokenImage,
+                contentDescription = LocalAppStrings.current.rcv_photoUnreadable,
+                tint = Color.White.copy(alpha = 0.7f),
+                modifier = Modifier.size(64.dp)
+            )
+            is PhotoBitmap.Ready -> Image(b.image, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         }
     }
 }
@@ -277,13 +303,23 @@ private fun ViewerActions(
 
 // ───────────────────────── 图片解码 / 缓存 ─────────────────────────
 
+/** 解码一张照片的状态：读不了（文件坏了 / 内存不够）显示错误图标，不一直转圈。 */
+sealed interface PhotoBitmap {
+    data object Loading : PhotoBitmap
+    data class Ready(val image: ImageBitmap) : PhotoBitmap
+    data object Failed : PhotoBitmap
+}
+
 /**
- * 解码过的照片按「文件路径 @ 目标尺寸」缓存，按字节数限额（进程可用内存的 1/8）。
+ * 解码过的照片按「文件路径 @ 目标尺寸」缓存，按字节数限额：进程可用内存的 1/8，最多 64MB。
  * 旋转后是新文件名，自然拿到新图；淘汰时不 recycle，界面上可能还在画它。
  */
 private object PhotoBitmapCache {
-    private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 1024 / 8).toInt()) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+    private const val MAX_KB = 64 * 1024
+    private val cache = object : LruCache<String, Bitmap>(
+        minOf(Runtime.getRuntime().maxMemory() / 1024 / 8, MAX_KB.toLong()).toInt()
+    ) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
     }
 
     fun get(key: String): Bitmap? = cache.get(key)
@@ -292,34 +328,47 @@ private object PhotoBitmapCache {
     }
 }
 
-/** 在 IO 线程按 [maxEdgePx] 降采样解码、按 EXIF 转正，结果缓存；解码完成前返回 null。 */
+/** 在 IO 线程按 [maxEdgePx] 降采样解码、按 EXIF 转正，结果缓存。 */
 @Composable
-fun rememberPhotoBitmap(file: File, maxEdgePx: Int): ImageBitmap? {
+fun rememberPhotoBitmap(file: File, maxEdgePx: Int): PhotoBitmap {
     val key = "${file.path}@$maxEdgePx"
-    val bmp by produceState(initialValue = PhotoBitmapCache.get(key)?.asImageBitmap(), key) {
-        val cached = PhotoBitmapCache.get(key)
-        value = cached?.asImageBitmap() ?: withContext(Dispatchers.IO) {
-            decodeOriented(file, maxEdgePx)?.also { PhotoBitmapCache.put(key, it) }
-        }?.asImageBitmap()
+    val state by produceState(initialValue = PhotoBitmapCache.get(key).toState(loading = true), key) {
+        value = PhotoBitmapCache.get(key).toState(loading = true)
+        if (value is PhotoBitmap.Loading) {
+            value = withContext(Dispatchers.IO) {
+                decodeOriented(file, maxEdgePx)?.also { PhotoBitmapCache.put(key, it) }
+            }.toState(loading = false)
+        }
     }
-    return bmp
+    return state
 }
 
-/** 降采样到最长边不超过 [maxEdge]，再按 EXIF 转正（和上传 / 旋转用的方向一致）。读不了返回 null。 */
+private fun Bitmap?.toState(loading: Boolean): PhotoBitmap = when {
+    this != null -> PhotoBitmap.Ready(asImageBitmap())
+    loading -> PhotoBitmap.Loading
+    else -> PhotoBitmap.Failed
+}
+
+/**
+ * 按显示尺寸降采样（[displaySampleSize]：结果约为目标的 0.67–1.5 倍，不再二次缩放），RGB_565 省一半内存，
+ * 再按 EXIF 转正（和上传 / AI 用的方向一致）。读不了或内存不够返回 null。
+ */
 private fun decodeOriented(file: File, maxEdge: Int): Bitmap? {
     return try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val opts = BitmapFactory.Options().apply { inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxEdge) }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = displaySampleSize(bounds.outWidth, bounds.outHeight, maxEdge)
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
         val decoded = BitmapFactory.decodeFile(file.path, opts) ?: return null
-        val (w, h) = scaledSize(decoded.width, decoded.height, maxEdge)
-        val scaled = if (w != decoded.width || h != decoded.height) {
-            Bitmap.createScaledBitmap(decoded, w, h, true).also { if (it !== decoded) decoded.recycle() }
-        } else decoded
-        applyExifOrientation(scaled, file.path)
+        applyExifOrientation(decoded, file.path)
     } catch (e: Exception) {
         Log.w(TAG, "decode ${file.name} failed: ${e.message}")
+        null
+    } catch (e: OutOfMemoryError) {
+        Log.w(TAG, "decode ${file.name} out of memory")
         null
     }
 }

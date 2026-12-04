@@ -20,7 +20,7 @@ class EntryTextsTest {
         EntryMessage.PackageGoneSwitched, EntryMessage.PackageGoneRelocateFailed, EntryMessage.ErrServer,
         EntryMessage.ErrNetwork, EntryMessage.ErrNoPermission, EntryMessage.NotSavedRetry,
         EntryMessage.DuplicateSerial("SN1"), EntryMessage.FixedCustomerLocked, EntryMessage.FixedCheckFailed,
-        EntryMessage.FixedCustomerChangeBlocked, EntryMessage.RotateFailed, EntryMessage.Text("raw")
+        EntryMessage.FixedCustomerChangeBlocked, EntryMessage.Text("raw")
     )
 
     @Test

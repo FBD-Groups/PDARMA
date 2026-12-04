@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pda.app.ui.components.PdaTopBar
 import com.pda.app.ui.i18n.AppLanguage
@@ -59,6 +61,7 @@ fun ConfirmScreen(
     onRetryUpload: (Long) -> Unit,
     onRotatePhoto: (Long) -> Unit,
     onDeletePhoto: (Long) -> Unit,
+    onPhotoNoticeShown: () -> Unit,
     onSave: (NextAction) -> Unit
 ) {
     val s = LocalAppStrings.current
@@ -68,6 +71,11 @@ fun ConfirmScreen(
     BackHandler(enabled = busy) {}
     // 点缩略图打开的照片查看器（和 ② 的「相册」是同一个）；null = 关着。
     var viewerPhoto by rememberSaveable { mutableStateOf<Long?>(null) }
+    // 查看器关着时到达的照片提示（比如关掉后旋转才失败）不再留着，免得下次打开时提示过时的事。
+    LaunchedEffect(viewerPhoto, state.photoNotice) {
+        if (viewerPhoto == null && state.photoNotice != null) onPhotoNoticeShown()
+    }
+    val blockerTexts = state.blockers.map { it.text(s, fixedCustomer = state.fixedCustomer != null) }.distinct()
 
     Column(Modifier.fillMaxSize()) {
         PdaTopBar(title = s.rcv_title, onBack = if (busy) null else onBack, trailing = fixedCustomerTrailing(state.fixedCustomer))
@@ -149,7 +157,8 @@ fun ConfirmScreen(
                 }
             }
 
-            state.blockers.map { it.text(s, fixedCustomer = state.fixedCustomer != null) }.distinct().forEach {
+            // 第一条拦截原因固定在底部按钮上方（不会随内容滚走），其余的在这里。
+            blockerTexts.drop(1).forEach {
                 Text("· $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(4.dp))
@@ -162,37 +171,50 @@ fun ConfirmScreen(
             SavePhase.Saving, SavePhase.Verifying -> s.rcv_saving
         }
         val canSave = state.blockers.isEmpty() && busyText == null
-        // 固定区：不随内容滚动。「继续拍照」永远看得见（③ 不会走进死胡同）；大字体时两个保存按钮上下排，字不被截断。
-        val stacked = LocalDensity.current.fontScale > 1.15f
+        // 固定区：不随内容滚动。为什么不能存（第一条原因）和「继续拍照」永远看得见，③ 不会走进死胡同；
+        // 字体放大或屏幕窄（大显示尺寸只缩宽度、不改 fontScale）时两个保存按钮上下排，字不被截断。
+        val fontScale = LocalDensity.current.fontScale
         val buttonPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = onRetake,
-                enabled = !busy,
-                contentPadding = buttonPadding,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            ) {
-                Icon(Icons.Default.PhotoCamera, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text(s.rcv_continueShooting, maxLines = 2, textAlign = TextAlign.Center)
-            }
-            val saveNextPackage: @Composable (Modifier) -> Unit = { m ->
-                OutlinedButton(onClick = { onSave(NextAction.NextPackage) }, enabled = canSave, contentPadding = buttonPadding, modifier = m.heightIn(min = 52.dp)) {
-                    Text(s.rcv_saveNextPackage, maxLines = 2, textAlign = TextAlign.Center)
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            val stacked = fontScale > 1.15f || (maxWidth - 12.dp) / 2 < 150.dp
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                blockerTexts.firstOrNull()?.let {
+                    Text(
+                        "· $it",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-            }
-            val saveNextUnit: @Composable (Modifier) -> Unit = { m ->
-                Button(onClick = { onSave(NextAction.NextUnit) }, enabled = canSave, contentPadding = buttonPadding, modifier = m.heightIn(min = 52.dp)) {
-                    Text(busyText ?: s.rcv_saveNextUnit, maxLines = 2, textAlign = TextAlign.Center)
+                OutlinedButton(
+                    onClick = onRetake,
+                    enabled = !busy,
+                    contentPadding = buttonPadding,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Icon(Icons.Default.PhotoCamera, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(s.rcv_continueShooting, maxLines = 2, textAlign = TextAlign.Center)
                 }
-            }
-            if (stacked) {
-                saveNextPackage(Modifier.fillMaxWidth())
-                saveNextUnit(Modifier.fillMaxWidth())
-            } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    saveNextPackage(Modifier.weight(1f))
-                    saveNextUnit(Modifier.weight(1f))
+                val saveNextPackage: @Composable (Modifier) -> Unit = { m ->
+                    OutlinedButton(onClick = { onSave(NextAction.NextPackage) }, enabled = canSave, contentPadding = buttonPadding, modifier = m.heightIn(min = 52.dp)) {
+                        Text(s.rcv_saveNextPackage, maxLines = 2, textAlign = TextAlign.Center)
+                    }
+                }
+                val saveNextUnit: @Composable (Modifier) -> Unit = { m ->
+                    Button(onClick = { onSave(NextAction.NextUnit) }, enabled = canSave, contentPadding = buttonPadding, modifier = m.heightIn(min = 52.dp)) {
+                        Text(busyText ?: s.rcv_saveNextUnit, maxLines = 2, textAlign = TextAlign.Center)
+                    }
+                }
+                if (stacked) {
+                    saveNextPackage(Modifier.fillMaxWidth())
+                    saveNextUnit(Modifier.fillMaxWidth())
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        saveNextPackage(Modifier.weight(1f))
+                        saveNextUnit(Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -206,7 +228,9 @@ fun ConfirmScreen(
             onRotate = onRotatePhoto,
             onDelete = onDeletePhoto,
             onRetry = onRetryUpload,
-            onDismiss = { viewerPhoto = null }
+            onDismiss = { viewerPhoto = null },
+            notice = state.photoNotice?.text(s),
+            onNoticeShown = onPhotoNoticeShown
         )
     }
 }
@@ -227,24 +251,20 @@ private fun FieldRow(
     val decorated = if (missing && onAction != null) {
         base.border(1.dp, MaterialTheme.colorScheme.error, RoundedCornerShape(8.dp)).clickable(enabled = actionEnabled, onClick = onAction)
     } else base
-    Row(decorated.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        // 标签不折行（「Tracking」不会断成「Trackin / g」）：大字体时宽度跟着字变，最少 88dp。
-        Text(
-            label,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-            softWrap = false,
-            maxLines = 1,
-            modifier = Modifier.widthIn(min = 88.dp).padding(end = 8.dp)
-        )
-        Text(
-            value ?: if (missing) s.rcv_needPick else "—",
-            color = if (missing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-            fontWeight = if (missing) FontWeight.Normal else FontWeight.Medium,
-            modifier = Modifier.weight(1f)
-        )
-        if (actionLabel != null && onAction != null) {
-            TextButton(onClick = onAction, enabled = actionEnabled) { Text(actionLabel) }
+    BoxWithConstraints(decorated.padding(horizontal = 4.dp), contentAlignment = Alignment.CenterStart) {
+        val rowWidth = maxWidth
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // 标签不折行（「Tracking」不会断成「Trackin / g」），最少 88dp、最多整行四成（同 ② 的状态行）。
+            RowLabel(label, rowWidth = rowWidth, minWidth = 88.dp, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                value ?: if (missing) s.rcv_needPick else "—",
+                color = if (missing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                fontWeight = if (missing) FontWeight.Normal else FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            if (actionLabel != null && onAction != null) {
+                TextButton(onClick = onAction, enabled = actionEnabled) { Text(actionLabel) }
+            }
         }
     }
 }

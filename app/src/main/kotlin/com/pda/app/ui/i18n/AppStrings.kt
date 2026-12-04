@@ -171,6 +171,7 @@ interface AppStrings {
     val rcv_checkingAlerts: String
     val rcv_saving: String
     val rcv_blockNoPackage: String
+    val rcv_blockNoPhotos: String
     val rcv_blockCustomerProduct: String
     /** 固定客户时客户不用选，只提示产品。 */
     val rcv_blockProduct: String
@@ -285,6 +286,8 @@ interface AppStrings {
     val rcv_viewerClose: String       // contentDescription
     /** 查看器里还没有照片时的空状态。 */
     val rcv_viewerEmpty: String
+    /** 照片读不出来时错误图标的 contentDescription。 */
+    val rcv_photoUnreadable: String
     val rcv_rotate: String
     val rcv_delete: String
     val rcv_deletePhotoTitle: String

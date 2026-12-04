@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -33,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +46,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +69,7 @@ fun ProductCaptureScreen(
     onDeletePhoto: (Long) -> Unit,
     onRotatePhoto: (Long) -> Unit,
     onRetryUpload: (Long) -> Unit,
+    onPhotoNoticeShown: () -> Unit,
     onRetakeLabel: () -> Unit,
     onRetryPackage: () -> Unit,
     onConfirm: () -> Unit
@@ -75,6 +81,10 @@ fun ProductCaptureScreen(
     var askRetakeLabel by remember { mutableStateOf(false) }
     // 「相册」= 这一件已拍的照片（全屏查看器），不是手机相册。
     var viewerOpen by rememberSaveable { mutableStateOf(false) }
+    // 查看器关着时到达的照片提示不再留着（同 ③）。
+    LaunchedEffect(viewerOpen, state.photoNotice) {
+        if (!viewerOpen && state.photoNotice != null) onPhotoNoticeShown()
+    }
     // 重拍面单会换包裹，这一件的照片跟着丢：有照片时先确认。
     val retakeLabel: () -> Unit = {
         if (state.photos.isEmpty()) onRetakeLabel() else askRetakeLabel = true
@@ -115,7 +125,11 @@ fun ProductCaptureScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            AlbumButton(count = state.photos.size, onClick = { viewerOpen = true })
+                            AlbumButton(
+                                count = state.photos.size,
+                                uploadFailed = state.photos.any { it.upload is UploadState.Failed },
+                                onClick = { viewerOpen = true }
+                            )
                         }
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { shutter() }
                         Spacer(Modifier.weight(1f))
@@ -160,7 +174,9 @@ fun ProductCaptureScreen(
             onRetry = onRetryUpload,
             onDismiss = { viewerOpen = false },
             onAddFromGallery = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-            canAdd = canShoot
+            canAdd = canShoot,
+            notice = state.photoNotice?.text(s),
+            onNoticeShown = onPhotoNoticeShown
         )
     }
 
@@ -193,13 +209,29 @@ fun ProductCaptureScreen(
     }
 }
 
-/** 「相册」：打开这一件已拍照片的查看器；右上角角标是张数。没拍也能点，查看器里可以从手机相册添加。 */
+/**
+ * 「相册」：打开这一件已拍照片的查看器；右上角角标是张数。没拍也能点，查看器里可以从手机相册添加。
+ * 有照片没传上时角标变红、带警告图标（② 上不再有缩略图显示失败状态）。
+ */
 @Composable
-private fun AlbumButton(count: Int, onClick: () -> Unit) {
+private fun AlbumButton(count: Int, uploadFailed: Boolean, onClick: () -> Unit) {
     val s = LocalAppStrings.current
     BadgedBox(
         badge = {
-            if (count > 0) Badge { Text("$count") }
+            when {
+                uploadFailed -> Badge(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                    modifier = Modifier.semantics { contentDescription = s.rcv_blockPhotoUpload }
+                ) {
+                    Icon(Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(12.dp))
+                    Text("$count")
+                }
+                count > 0 -> Badge(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) { Text("$count") }
+            }
         }
     ) {
         FilledTonalButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {

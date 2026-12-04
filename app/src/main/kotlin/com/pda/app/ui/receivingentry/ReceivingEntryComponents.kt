@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
@@ -40,9 +42,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.pda.app.data.api.model.CustomerRef
 import com.pda.app.data.api.model.ReceivingAlertInfo
@@ -131,7 +135,14 @@ fun PhotoThumb(photo: UnitPhoto, onOpen: () -> Unit) {
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable(onClick = onOpen)
     ) {
-        bmp?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        when (bmp) {
+            is PhotoBitmap.Ready -> Image(bmp.image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            PhotoBitmap.Failed -> Icon(
+                Icons.Default.BrokenImage, contentDescription = s.rcv_photoUnreadable,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(28.dp).align(Alignment.Center)
+            )
+            PhotoBitmap.Loading -> Unit
+        }
         when (photo.upload) {
             UploadState.Uploading -> CircularProgressIndicator(Modifier.size(20.dp).align(Alignment.Center), strokeWidth = 2.dp)
             UploadState.Failed -> Icon(
@@ -176,24 +187,38 @@ fun StatusLine(label: String, value: String, tone: StatusTone = StatusTone.Norma
         StatusTone.Warn -> MaterialTheme.colorScheme.tertiary
         StatusTone.Error -> MaterialTheme.colorScheme.error
     }
-    Row(modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            softWrap = false,
-            maxLines = 1,
-            modifier = Modifier.widthIn(min = 72.dp).padding(end = 8.dp)
-        )
-        if (tone == StatusTone.Busy) {
-            CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(value, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (actionLabel != null && onAction != null) {
-            TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(actionLabel) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val rowWidth = maxWidth
+        Row(modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+            RowLabel(label, rowWidth = rowWidth, minWidth = 72.dp, style = MaterialTheme.typography.bodySmall)
+            if (tone == StatusTone.Busy) {
+                CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(value, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (actionLabel != null && onAction != null) {
+                TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(actionLabel) }
+            }
         }
     }
+}
+
+/**
+ * 「标签 · 值」行（② 状态面板、③ 已识别区）的标签：不折行，至少 [minWidth]，最多整行的 40%，
+ * 再长就省略号截断，大字体 / 西语长标签时值至少还有六成宽度。
+ */
+@Composable
+fun RowLabel(text: String, rowWidth: Dp, minWidth: Dp, style: TextStyle) {
+    val max = rowWidth * 0.4f
+    Text(
+        text,
+        style = style,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        softWrap = false,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.widthIn(min = minOf(minWidth, max), max = max).padding(end = 8.dp)
+    )
 }
 
 /** 收货提醒横幅：只是预览，没有「知道了」（设计 §6.7 规则 1）。 */

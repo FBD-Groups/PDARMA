@@ -63,19 +63,21 @@ fun snCode(v: String) = ScannedBarcode(v, BarcodeKind.CODE_128)
 class FakeEncoder : ImageEncoder {
     /** 每次 rotate90 的输入文件。 */
     val rotated = mutableListOf<File>()
-    /** rotate90 写出的新文件。 */
+    /** rotate90 写出的目标文件（先写好，再挂起 / 失败，模拟写完之后被取消或出错）。 */
     val rotatedOutputs = mutableListOf<File>()
-    /** 不为 null 时，rotate90 会挂起到它 complete。 */
+    /** 不为 null 时，rotate90 写完目标文件后会挂起到它 complete。 */
     var rotateGate: CompletableDeferred<Unit>? = null
-    /** 为 true 时 rotate90 抛异常（模拟读不了图）。 */
+    /** 为 true 时 rotate90 写完目标文件后抛异常（模拟 EXIF / 编码失败）。 */
     var rotateFails = false
     override suspend fun prepareForUpload(file: File): ByteArray = byteArrayOf(1, 2)
     override suspend fun compress(file: File): CompressedImage = CompressedImage(byteArrayOf(1), "b64")
-    override suspend fun rotate90(file: File): File {
-        rotated += file
+    override suspend fun rotate90(source: File, target: File) {
+        rotated += source
+        target.writeBytes(byteArrayOf(2))
+        target.deleteOnExit()
+        rotatedOutputs += target
         rotateGate?.await()
-        if (rotateFails) throw IllegalStateException("cannot decode")
-        return File.createTempFile("rotated", ".jpg").apply { writeBytes(byteArrayOf(2)); deleteOnExit() }.also { rotatedOutputs += it }
+        if (rotateFails) throw IllegalStateException("cannot write exif")
     }
 }
 

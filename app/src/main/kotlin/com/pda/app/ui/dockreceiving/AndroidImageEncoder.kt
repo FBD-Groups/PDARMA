@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.util.Log
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -35,32 +36,43 @@ class AndroidImageEncoder @Inject constructor() : ImageEncoder {
         CompressedImage(bytes = bytes, base64 = Base64.getEncoder().encodeToString(bytes))
     }
 
-    override suspend fun rotate90(file: File): File = withContext(Dispatchers.IO) {
+    override suspend fun rotate90(source: File, target: File) = withContext(Dispatchers.IO) {
+        source.copyTo(target, overwrite = true)
+        val exifRotated = try {
+            val exif = ExifInterface(target.absolutePath)
+            val current = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            exif.setAttribute(ExifInterface.TAG_ORIENTATION, exifOrientationAfterRotate90(current).toString())
+            exif.saveAttributes()
+            true
+        } catch (e: Exception) {
+            Log.i(TAG, "rotate90: cannot write EXIF to ${source.name} (${e.message}), re-encoding")
+            false
+        }
+        if (!exifRotated) reencodeRotated(source, target)
+    }
+
+    /** 兜底：按 EXIF 转正、再转 90°，缩到上传尺寸以内，JPEG 写进 [target]（不带方向标记）。 */
+    private fun reencodeRotated(source: File, target: File) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        BitmapFactory.decodeFile(source.absolutePath, bounds)
         val decodeOpts = BitmapFactory.Options().apply {
             inSampleSize = calculateInSampleSize(bounds.outWidth.coerceAtLeast(1), bounds.outHeight.coerceAtLeast(1), UPLOAD_SOFT_MAX_EDGE)
         }
-        val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
-            ?: throw IllegalStateException("cannot decode photo ${file.name}")
-        val oriented = applyExifOrientation(decoded, file.absolutePath)
+        val decoded = BitmapFactory.decodeFile(source.absolutePath, decodeOpts)
+            ?: throw IllegalStateException("cannot decode photo ${source.name}")
+        val oriented = applyExifOrientation(decoded, source.absolutePath)
         val turned = Bitmap.createBitmap(oriented, 0, 0, oriented.width, oriented.height, Matrix().apply { postRotate(90f) }, true)
         if (turned !== oriented) oriented.recycle()
         val (targetW, targetH) = scaledSize(turned.width, turned.height, UPLOAD_SOFT_MAX_EDGE)
         val scaled = if (targetW != turned.width || targetH != turned.height) {
             Bitmap.createScaledBitmap(turned, targetW, targetH, true)
         } else turned
-        val out = File.createTempFile("rotated", ".jpg", file.parentFile)
         try {
-            out.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, UPLOAD_JPEG_QUALITY, it) }
-        } catch (e: Exception) {
-            out.delete()
-            throw e
+            target.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, UPLOAD_JPEG_QUALITY, it) }
         } finally {
             if (scaled !== turned) scaled.recycle()
             turned.recycle()
         }
-        out
     }
 
     private fun encodeFullFrame(
@@ -105,6 +117,7 @@ class AndroidImageEncoder @Inject constructor() : ImageEncoder {
     }
 
     companion object {
+        private const val TAG = "PDA/AndroidImageEncoder"
         private const val MAX_UPLOAD_BYTES = 3 * 1024 * 1024
         private const val UPLOAD_SOFT_MAX_EDGE = 2560
         private const val UPLOAD_JPEG_QUALITY = 95

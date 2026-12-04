@@ -517,7 +517,8 @@ class ReceivingEntryViewModel @Inject constructor(
     }
 
     /**
-     * 查看器里的「旋转」：顺时针转 90° 存成新文件、删掉旧文件，再按同一条路重新上传，保存时用新 URL。
+     * 查看器里的「旋转」：顺时针转 90° 写成新文件（[ImageEncoder.rotate90]，无损、保留原分辨率），删掉旧文件，
+     * 再按同一条路重新上传，保存时用新 URL。转到一半离开这一件 / 退出时删掉写出的新文件。
      * 识别结果不重跑：条码和 AI 读到的东西和方向无关。上传中 / 识别中 / 保存中不转（[UnitPhoto.canRotate]）。
      */
     fun rotatePhoto(id: Long) {
@@ -528,25 +529,41 @@ class ReceivingEntryViewModel @Inject constructor(
         val rev = photo.revision + 1
         // 先标成上传中：转的这段时间里不能再转、不能重传，保存也会等它。
         updatePhoto(id) { it.copy(upload = UploadState.Uploading, revision = rev) }
+        // 新文件名：界面按路径缓存的图会刷新；上传用的文件名也跟着换。
+        val target = File(photo.file.absoluteFile.parentFile, "rotated_${id}_${System.nanoTime()}.jpg")
         launchForUnit("rotate") {
-            val rotated = attempt("rotate90") { encoder.rotate90(photo.file) }
+            val ok = try {
+                attempt("rotate90") { encoder.rotate90(photo.file, target); true } == true
+            } catch (e: CancellationException) {
+                // 转到一半这一件被放弃 / 退出收货录入：已经写出来的新文件没人用了。
+                target.delete()
+                throw e
+            }
             val current = _uiState.value.photos.firstOrNull { it.id == id }
+            if (!ok || current == null || current.revision != rev) target.delete()
             if (current == null || current.revision != rev) {
                 // 转的时候照片被删了：新文件没人用。
                 Log.i(TAG, "rotate: photo $id gone, result dropped")
-                rotated?.delete()
                 return@launchForUnit
             }
-            if (rotated == null) {
-                updatePhoto(id) { it.copy(upload = previous) }
-                message(EntryMessage.RotateFailed)
+            if (!ok) {
+                // 提示交给查看器自己显示：全局 Snackbar 压在全屏查看器下面看不见。
+                _uiState.update { s ->
+                    s.copy(
+                        photos = s.photos.map { if (it.id == id) it.copy(upload = previous) else it },
+                        photoNotice = PhotoNotice.RotateFailed
+                    )
+                }
                 return@launchForUnit
             }
-            updatePhoto(id) { it.copy(file = rotated) }
-            if (rotated != photo.file) photo.file.delete()
+            updatePhoto(id) { it.copy(file = target) }
+            photo.file.delete()
             _uiState.value.photos.firstOrNull { it.id == id }?.let(::upload)
         }
     }
+
+    /** 查看器显示过（或关掉了）照片操作的提示。 */
+    fun clearPhotoNotice() = _uiState.update { it.copy(photoNotice = null) }
 
     private fun recognize(photo: UnitPhoto) = launchForUnit("recognize") {
         val codes = async { attempt("scanAll") { productScanner.scanAll(photo.file) }.orEmpty() }
@@ -569,6 +586,8 @@ class ReceivingEntryViewModel @Inject constructor(
         _uiState.update { s -> s.copy(photos = s.photos.filterNot { it.id == id }) }
         photo.file.delete()
         rematchProduct()
+        // 在 ③ 删光了照片：回 ② 接着拍（没有照片不能保存，见 SaveBlocker.NoPhotos）。在 ② 上这个导航什么也不做。
+        if (_uiState.value.photos.isEmpty()) emit(EntryEvent.GoProduct)
     }
 
     /** ② 返回键确认「放弃这一件」。 */
@@ -1087,6 +1106,7 @@ class ReceivingEntryViewModel @Inject constructor(
                 conditionTouched = false,
                 accessoryAnswers = emptyMap(),
                 accessoryError = false,
+                photoNotice = null,
                 savePhase = if (keepBusy) it.savePhase else SavePhase.Idle,
                 dialog = null,
                 pick = it.pick.copy(customerLock = CustomerLock.Unknown)
