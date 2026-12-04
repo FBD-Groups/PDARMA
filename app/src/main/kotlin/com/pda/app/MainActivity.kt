@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -108,7 +109,8 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         composable("settings") {
-                            SettingsScreen(onBack = { navController.popBackStack() })
+                            // 连点返回时只认第一次：pop 之后这个页面就不是 RESUMED 了，第二次点击被丢掉，不会把首页也弹掉。
+                            SettingsScreen(onBack = dropUnlessResumed { navController.popBackStack() })
                         }
                         composable(
                             route = "dock-receiving/{warehouseId}",

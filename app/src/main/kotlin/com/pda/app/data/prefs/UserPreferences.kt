@@ -41,6 +41,10 @@ interface UserPreferences {
     suspend fun setFixedCustomer(customer: CustomerRef?)
 }
 
+/** 存储里的两个 key → 固定客户：两个都有才算设了，缺一个按「全部」（设置页设计 §2.3）。 */
+internal fun fixedCustomerOf(id: Long?, name: String?): CustomerRef? =
+    if (id != null && name != null) CustomerRef(id, name) else null
+
 @Singleton
 class DataStoreUserPreferences @Inject constructor(
     @ApplicationContext private val context: Context
@@ -76,12 +80,7 @@ class DataStoreUserPreferences @Inject constructor(
         context.dataStore.data.map { it[KEY_APP_LANGUAGE] }
 
     override val fixedCustomer: Flow<CustomerRef?> =
-        context.dataStore.data.map { prefs ->
-            // 两个 key 都有才算设了固定客户。
-            val id = prefs[KEY_FIXED_CUSTOMER_ID]
-            val name = prefs[KEY_FIXED_CUSTOMER_NAME]
-            if (id != null && name != null) CustomerRef(id, name) else null
-        }
+        context.dataStore.data.map { prefs -> fixedCustomerOf(prefs[KEY_FIXED_CUSTOMER_ID], prefs[KEY_FIXED_CUSTOMER_NAME]) }
 
     override suspend fun saveLoginCredentials(username: String, password: String, remember: Boolean) {
         context.dataStore.edit { prefs ->

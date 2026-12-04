@@ -91,8 +91,11 @@ class CustomerDirectory @Inject constructor(
     /**
      * 已加载过就直接返回；未加载/`forceRefresh` 时发起（或复用别的调用者已经发起的）一次加载，
      * 挂起到结果落地（或被判定过期丢弃）再返回。多个调用者并发调用只会触发一次真正的网络请求。
+     *
+     * @return true = 列表已加载（可能是空列表）；false = 这次加载失败或结果已过期被丢弃。
+     *   调用方要区分「成功但没有客户」和「加载失败」时看这个返回值，不要按列表空不空猜。
      */
-    suspend fun ensureLoaded(forceRefresh: Boolean = false) {
+    suspend fun ensureLoaded(forceRefresh: Boolean = false): Boolean {
         // 第一步：在锁内决定"用谁的 Deferred"，不等待网络——这一步必须极快，不能把网络 await 放进来。
         val claim = stateMutex.withLock {
             // 不依赖"反应式 collector 迟早会追上"：每次调用先自己核对一次当前 token，覆盖
@@ -100,7 +103,7 @@ class CustomerDirectory @Inject constructor(
             // 同一个 token 时，会在 syncObservedTokenLocked() 里发现 observedToken 已经是这个值，
             // 直接跳过，不会把这次请求误判成旧会话的请求给取消掉。
             syncObservedTokenLocked(sessionManager.currentToken)
-            if (loaded && !forceRefresh) return
+            if (loaded && !forceRefresh) return true
             val reusable = inFlight
             if (reusable != null && !forceRefresh) {
                 generation to reusable
@@ -141,14 +144,15 @@ class CustomerDirectory @Inject constructor(
 
         // 第三步：核对 generation + 写入结果 + 清理 inFlight，三件事在同一个临界区内原子完成——
         // 不会被 session 变化的清空逻辑插到"核对通过"和"写入"之间。
-        stateMutex.withLock {
+        return stateMutex.withLock {
             if (inFlight === deferred) inFlight = null
-            if (myGeneration != generation) return@withLock   // 这一代已经作废，结果直接丢弃
+            if (myGeneration != generation) return@withLock false   // 这一代已经作废，结果直接丢弃
             if (data != null) {
                 _customers.value = data
                 loaded = true
             }
             // data == null（失败）：不覆盖、不置 loaded=true，下次 ensureLoaded() 会重试。
+            data != null
         }
     }
 }

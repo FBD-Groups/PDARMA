@@ -43,8 +43,9 @@ class SettingsViewModel @Inject constructor(
             .onEach { name -> _uiState.update { it.copy(language = AppLanguage.fromName(name)) } }
             .catch { e -> Log.w(TAG, "read language failed: ${e.message}", e) }
             .launchIn(viewModelScope)
+        // 登录后客户列表一般已经加载好了：非空就算加载过（「已停用」的判断要用）。
         customerDirectory.customers
-            .onEach { list -> _uiState.update { it.copy(customers = list) } }
+            .onEach { list -> _uiState.update { it.copy(customers = list, customersLoaded = it.customersLoaded || list.isNotEmpty()) } }
             .launchIn(viewModelScope)
     }
 
@@ -54,6 +55,7 @@ class SettingsViewModel @Inject constructor(
         if (_uiState.value.customers.isEmpty()) loadCustomers()
     }
 
+    /** 关掉选择（含点「已停用」的当前客户那一行：保持不变）。在途的加载照常跑完。 */
     fun closeCustomerPicker() = _uiState.update { it.copy(pickerOpen = false, query = "") }
 
     fun onQueryChange(query: String) = _uiState.update { it.copy(query = query) }
@@ -61,50 +63,57 @@ class SettingsViewModel @Inject constructor(
     /** 「客户列表加载失败」的「重试」。 */
     fun retryCustomers() = loadCustomers()
 
+    /** 成功 / 失败看 [CustomerDirectory.ensureLoaded] 的返回值，不按列表空不空猜：成功拿到空列表不算失败。 */
     private fun loadCustomers() {
         if (_uiState.value.customersLoading) return
         _uiState.update { it.copy(customersLoading = true, customersFailed = false) }
         viewModelScope.launch {
-            try {
+            val ok = try {
                 customerDirectory.ensureLoaded()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "load customers failed: ${e.message}", e)
+                false
             }
-            // ensureLoaded 失败时不抛异常，只是列表仍为空。
-            val empty = customerDirectory.customers.value.isEmpty()
-            _uiState.update { it.copy(customersLoading = false, customersFailed = empty) }
+            _uiState.update { it.copy(customersLoading = false, customersFailed = !ok, customersLoaded = it.customersLoaded || ok) }
         }
     }
 
-    /** 选中后马上保存并关闭弹层。null =「全部（自动识别）」。 */
+    /** 选中后关闭弹层并保存；写入成功才显示新值，失败保留旧值并提示（设置页设计 §2.2）。null =「全部（自动识别）」。 */
     fun selectCustomer(customer: ActiveCustomer?) {
         val ref = customer?.let { CustomerRef(it.id, it.name) }
-        _uiState.update { it.copy(pickerOpen = false, query = "", fixedCustomer = ref) }
+        _uiState.update { it.copy(pickerOpen = false, query = "") }
         viewModelScope.launch {
-            try {
-                userPreferences.setFixedCustomer(ref)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "save fixed customer failed: ${e.message}", e)
+            if (save("fixed customer") { userPreferences.setFixedCustomer(ref) }) {
+                _uiState.update { it.copy(fixedCustomer = ref) }
             }
         }
     }
 
-    /** 选中立即生效：MainActivity 监听 appLanguage。 */
+    /** 选中立即生效：MainActivity 监听 appLanguage。写入失败保留旧值并提示。 */
     fun selectLanguage(language: AppLanguage) {
         viewModelScope.launch {
-            try {
-                userPreferences.setAppLanguage(language.persistedName)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "save language failed: ${e.message}", e)
+            if (save("language") { userPreferences.setAppLanguage(language.persistedName) }) {
+                _uiState.update { it.copy(language = language) }
             }
         }
     }
+
+    /** 「保存失败，请重试」已经显示过。 */
+    fun onSaveFailedShown() = _uiState.update { it.copy(saveFailed = false) }
+
+    private suspend fun save(name: String, block: suspend () -> Unit): Boolean =
+        try {
+            block()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "save $name failed: ${e.message}", e)
+            _uiState.update { it.copy(saveFailed = true) }
+            false
+        }
 }
 
 data class SettingsUiState(
@@ -114,8 +123,12 @@ data class SettingsUiState(
     val customers: List<ActiveCustomer> = emptyList(),
     val customersLoading: Boolean = false,
     val customersFailed: Boolean = false,
+    /** 客户列表确实加载成功过（可能是空列表）。没加载成功之前不判断「已停用」、不显示「没有匹配的客户」。 */
+    val customersLoaded: Boolean = false,
     val pickerOpen: Boolean = false,
-    val query: String = ""
+    val query: String = "",
+    /** 写 DataStore 失败，界面提示一次「保存失败，请重试」后调 onSaveFailedShown。 */
+    val saveFailed: Boolean = false
 ) {
     /** 按名称、代码模糊匹配，忽略大小写。 */
     val filteredCustomers: List<ActiveCustomer>
@@ -127,4 +140,12 @@ data class SettingsUiState(
     /** 当前固定客户的代码：存储里只有 id 和名称，从客户列表里找。 */
     val fixedCustomerCode: String?
         get() = fixedCustomer?.let { f -> customers.firstOrNull { it.id == f.id }?.code }
+
+    /** 存着的固定客户在加载好的在用客户列表里找不到：已停用。选择里置顶显示（打勾），设置行带「已停用」。 */
+    val fixedCustomerDeactivated: Boolean
+        get() = customersLoaded && fixedCustomer != null && customers.none { it.id == fixedCustomer.id }
+
+    /** 列表加载好了，但没有客户或搜索没有匹配：显示「没有匹配的客户」，不显示加载失败。 */
+    val noMatchingCustomers: Boolean
+        get() = customersLoaded && !customersLoading && filteredCustomers.isEmpty()
 }

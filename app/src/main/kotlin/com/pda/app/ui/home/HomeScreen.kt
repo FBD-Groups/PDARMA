@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.MoveToInbox
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -74,6 +75,22 @@ fun HomeScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshToday() }
 
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
+    var confirmLogout by rememberSaveable { mutableStateOf(false) }
+
+    if (confirmLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            title = { Text(strings.home_logoutConfirmTitle) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLogout = false
+                    viewModel.logout()
+                    onLogout()
+                }) { Text(strings.home_logoutConfirmOk) }
+            },
+            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text(strings.common_cancel) } }
+        )
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -159,11 +176,10 @@ fun HomeScreen(
                             modifier = Modifier.size(22.dp)
                         )
                     }
+                    // 齿轮和退出隔开一点，免得误点；退出还要再确认一次。
+                    Spacer(modifier = Modifier.width(8.dp))
                     IconButton(
-                        onClick = {
-                            viewModel.logout()
-                            onLogout()
-                        },
+                        onClick = { confirmLogout = true },
                         modifier = Modifier.size(40.dp)
                     ) {
                         Icon(
