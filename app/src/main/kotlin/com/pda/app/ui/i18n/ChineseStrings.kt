@@ -200,7 +200,8 @@ object ChineseStrings : AppStrings {
     override val stats_today = "今日"
     override val stats_week = "本周"
     override val stats_month = "本月"
-    override val stats_scopeNote = "仅统计本人录入（当前仓库）"
+    override fun stats_scopeNote(window: String, warehouseCode: String?) =
+        "$window · 仅统计本人录入（${warehouseCode ?: "当前仓库"}）"
     override val stats_items = "收货件数"
     override val stats_packages = "码头包裹数"
     override val stats_customers = "涉及客户数"

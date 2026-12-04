@@ -8,6 +8,7 @@ import com.pda.app.ui.mystats.MyStatsLoader
 import com.pda.app.ui.mystats.StatsRange
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,29 +49,25 @@ class MyStatsLoaderTest {
     }
 
     @Test
-    fun `week charts by day and counts hours from a separate hourly request`() = runTest {
-        repo.throughputAnswer = { call ->
+    fun `week uses one hourly request for both the day chart and the hour count`() = runTest {
+        repo.throughputAnswer = {
             NetworkResult.Success(
-                if (call.granularity == StatsGranularity.Day) {
-                    throughput(receiving = 40, trend = listOf(dayBucket(d(11, 30), 10), dayBucket(d(12, 1), 30), dayBucket(d(12, 2), 0), dayBucket(TODAY, 0)))
-                } else {
-                    throughput(receiving = 40, trend = (8..12).map { hourBucket(d(12, 1), it, 8) } + hourBucket(d(12, 1), 13, 0))
-                }
+                throughput(
+                    receiving = 42,
+                    trend = listOf(hourBucket(d(11, 30), 15, 2)) + (8..12).map { hourBucket(d(12, 1), it, 8) } + hourBucket(d(12, 1), 13, 0)
+                )
             )
         }
 
         val r = loader.load(3, "ABC-123", StatsRange.Week, TODAY) as NetworkResult.Success
 
+        assertEquals(listOf(ThroughputCall(3, d(11, 30), TODAY, StatsGranularity.Hour, "U:abc-123")), repo.throughputCalls)
+        assertEquals(7.0, r.data.itemsPerHour!!, 0.0001)   // 42 件 ÷ 6 个有收货的小时
+        // 每天一根柱子，没数据的天也画出来
         assertEquals(
-            setOf(
-                ThroughputCall(3, d(11, 30), TODAY, StatsGranularity.Day, "U:abc-123"),
-                ThroughputCall(3, d(11, 30), TODAY, StatsGranularity.Hour, "U:abc-123")
-            ),
-            repo.throughputCalls.toSet()
+            listOf(Bar("11/30", 2), Bar("12/1", 40), Bar("12/2", 0), Bar("12/3", 0)),
+            r.data.bars
         )
-        assertEquals(2, repo.throughputCalls.size)
-        assertEquals(8.0, r.data.itemsPerHour!!, 0.0001)
-        assertEquals(listOf("11/30", "12/1", "12/2", "12/3"), r.data.bars.map { it.label })
     }
 
     @Test
@@ -99,15 +96,40 @@ class MyStatsLoaderTest {
         repo.throughputAnswer = { call ->
             if (call.granularity == StatsGranularity.Hour) NetworkResult.Error("boom", 500) else NetworkResult.Success(throughput(receiving = 1))
         }
-        val r = loader.load(3, "ABC-123", StatsRange.Week, TODAY)
+        val r = loader.load(3, "ABC-123", StatsRange.Month, TODAY)
         assertEquals(500, (r as NetworkResult.Error).code)
     }
 
     @Test
-    fun `failed recent also fails`() = runTest {
-        repo.recentAnswer = { NetworkResult.Error("no", 403) }
+    fun `failed recent keeps the totals and only flags the recent section`() = runTest {
+        repo.throughputAnswer = {
+            NetworkResult.Success(throughput(receiving = 12, dock = 2, trend = listOf(hourBucket(TODAY, 9, 12))))
+        }
+        repo.recentAnswer = { NetworkResult.Error("boom", 500) }
+
+        val r = loader.load(3, "ABC-123", StatsRange.Today, TODAY) as NetworkResult.Success
+
+        with(r.data) {
+            assertEquals(12, receiving)
+            assertEquals(2, dock)
+            assertEquals(12.0, itemsPerHour!!, 0.0001)
+            assertEquals(Bar("9:00", 12), bars[1])
+            assertTrue(recent.isEmpty())
+            assertTrue(recentFailed)
+        }
+    }
+
+    @Test
+    fun `successful recent is not flagged`() = runTest {
+        val r = loader.load(3, "ABC-123", StatsRange.Today, TODAY) as NetworkResult.Success
+        assertFalse(r.data.recentFailed)
+    }
+
+    @Test
+    fun `failed main request fails the range even when recent succeeds`() = runTest {
+        repo.throughputAnswer = { NetworkResult.Error("boom", 502) }
         val r = loader.load(3, "ABC-123", StatsRange.Today, TODAY)
-        assertEquals(403, (r as NetworkResult.Error).code)
+        assertEquals(502, (r as NetworkResult.Error).code)
     }
 
     @Test

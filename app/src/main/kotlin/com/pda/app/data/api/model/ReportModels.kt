@@ -1,8 +1,11 @@
 package com.pda.app.data.api.model
 
+import android.util.Log
 import com.pda.app.data.ServerTime
 import kotlinx.serialization.Serializable
 import java.time.LocalDateTime
+
+private const val TAG = "PDA/ReportModels"
 
 /** 后端 WorkStages 的环节名，也是 counts 字典的 key（大小写原样）。 */
 const val STAGE_DOCK = "Dock"
@@ -70,7 +73,13 @@ fun DailyThroughputDto.toThroughput(): Throughput = Throughput(
     receiving = summary.firstOrNull { it.stage == STAGE_RECEIVING }?.current ?: 0,
     dock = summary.firstOrNull { it.stage == STAGE_DOCK }?.current ?: 0,
     trend = trend.mapNotNull { p ->
-        ServerTime.parse(p.bucket)?.let { TrendBucket(it, p.counts[STAGE_RECEIVING] ?: 0) }
+        val start = ServerTime.parse(p.bucket)
+        if (start == null) {
+            Log.w(TAG, "toThroughput: skipping trend bucket with unparsable time '${p.bucket}'")
+            null
+        } else {
+            TrendBucket(start, p.counts[STAGE_RECEIVING] ?: 0)
+        }
     },
     customers = customers.map {
         CustomerCount(it.customerId, it.customer.clean(), it.customerCode.clean(), it.counts[STAGE_RECEIVING] ?: 0)

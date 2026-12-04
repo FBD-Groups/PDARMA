@@ -3,7 +3,9 @@ package com.pda.app.mystats
 import androidx.lifecycle.SavedStateHandle
 import com.pda.app.data.NetworkResult
 import com.pda.app.data.api.model.StatsGranularity
+import com.pda.app.data.api.model.WarehouseDto
 import com.pda.app.data.session.SessionManager
+import com.pda.app.ui.mystats.DateWindow
 import com.pda.app.ui.mystats.MyStatsLoader
 import com.pda.app.ui.mystats.MyStatsViewModel
 import com.pda.app.ui.mystats.StatsContent
@@ -19,6 +21,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -70,20 +74,98 @@ class MyStatsViewModelTest {
     }
 
     @Test
-    fun `switching to week reloads by day from monday`() = runTest(dispatcher) {
+    fun `switching to week reloads from monday`() = runTest(dispatcher) {
         val vm = readyVm()
         vm.selectRange(StatsRange.Week)
         advanceUntilIdle()
         assertEquals(StatsRange.Week, (vm.uiState.value.content as StatsContent.Ready).stats.range)
-        assertTrue(repo.throughputCalls.contains(ThroughputCall(3, LocalDate.of(2026, 11, 30), TODAY, StatsGranularity.Day, "U:abc-123")))
+        assertTrue(repo.throughputCalls.contains(ThroughputCall(3, LocalDate.of(2026, 11, 30), TODAY, StatsGranularity.Hour, "U:abc-123")))
+        assertEquals(DateWindow(LocalDate.of(2026, 11, 30), TODAY), vm.uiState.value.window)
     }
 
     @Test
-    fun `selecting the current range again does not reload`() = runTest(dispatcher) {
+    fun `tapping the current range again reloads quietly`() = runTest(dispatcher) {
         val vm = readyVm()
+        val gate = CompletableDeferred<Unit>()
+        repo.gate = gate
+        repo.throughputAnswer = { NetworkResult.Success(throughput(receiving = 9)) }
+
         vm.selectRange(StatsRange.Today)
+        runCurrent()
+        assertEquals(2, repo.throughputCalls.size)
+        assertTrue(vm.uiState.value.refreshing)
+        assertEquals(0, (vm.uiState.value.content as StatsContent.Ready).stats.receiving)   // 旧数据还在
+
+        gate.complete(Unit)
         advanceUntilIdle()
+        assertFalse(vm.uiState.value.refreshing)
+        assertEquals(9, (vm.uiState.value.content as StatsContent.Ready).stats.receiving)
+    }
+
+    @Test
+    fun `resume refresh keeps old numbers shown and swaps in the new ones`() = runTest(dispatcher) {
+        repo.throughputAnswer = { NetworkResult.Success(throughput(receiving = 3)) }
+        val vm = readyVm()
+        val gate = CompletableDeferred<Unit>()
+        repo.gate = gate
+        repo.throughputAnswer = { NetworkResult.Success(throughput(receiving = 5)) }
+
+        vm.refresh()
+        runCurrent()
+        assertEquals(3, (vm.uiState.value.content as StatsContent.Ready).stats.receiving)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(5, (vm.uiState.value.content as StatsContent.Ready).stats.receiving)
+    }
+
+    @Test
+    fun `resume while the first load is running sends nothing extra`() = runTest(dispatcher) {
+        session.start("token", statsUser())
+        val gate = CompletableDeferred<Unit>()
+        repo.gate = gate
+        val vm = vm()
+        runCurrent()
+        vm.refresh()
+        runCurrent()
         assertEquals(1, repo.throughputCalls.size)
+        assertEquals(StatsContent.Loading, vm.uiState.value.content)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.content is StatsContent.Ready)
+    }
+
+    @Test
+    fun `quiet refresh failure keeps the old numbers`() = runTest(dispatcher) {
+        repo.throughputAnswer = { NetworkResult.Success(throughput(receiving = 3)) }
+        val vm = readyVm()
+        repo.throughputAnswer = { NetworkResult.Error("boom", 500) }
+
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(3, (vm.uiState.value.content as StatsContent.Ready).stats.receiving)
+        assertFalse(vm.uiState.value.refreshing)
+    }
+
+    @Test
+    fun `resume after a failure reloads`() = runTest(dispatcher) {
+        repo.throughputAnswer = { NetworkResult.Error("boom", 500) }
+        val vm = readyVm()
+        repo.throughputAnswer = { NetworkResult.Success(throughput(receiving = 4)) }
+
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(4, (vm.uiState.value.content as StatsContent.Ready).stats.receiving)
+    }
+
+    @Test
+    fun `scope shows the session warehouse code when it matches the route`() = runTest(dispatcher) {
+        session.start("token", statsUser())
+        session.selectWarehouse(WarehouseDto(3, "CA01", "Ontario", true))
+        assertEquals("CA01", vm().uiState.value.warehouseCode)
+        assertNull(vm(warehouseId = "4").uiState.value.warehouseCode)
+        advanceUntilIdle()
     }
 
     @Test

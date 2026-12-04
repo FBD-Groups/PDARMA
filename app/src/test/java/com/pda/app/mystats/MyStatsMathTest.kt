@@ -7,12 +7,16 @@ import com.pda.app.ui.mystats.CustomerShare
 import com.pda.app.ui.mystats.DateWindow
 import com.pda.app.ui.mystats.StatsRange
 import com.pda.app.ui.mystats.activeHours
+import com.pda.app.ui.mystats.axisLabelStep
+import com.pda.app.ui.mystats.barIndexAt
 import com.pda.app.ui.mystats.actorKey
 import com.pda.app.ui.mystats.chartBars
 import com.pda.app.ui.mystats.customerCount
 import com.pda.app.ui.mystats.customerShares
+import com.pda.app.ui.mystats.dailyFromHourly
 import com.pda.app.ui.mystats.dateWindow
 import com.pda.app.ui.mystats.formatPerHour
+import com.pda.app.ui.mystats.formatWindow
 import com.pda.app.ui.mystats.hourlySegments
 import com.pda.app.ui.mystats.itemsPerHour
 import com.pda.app.ui.mystats.recentTime
@@ -109,5 +113,49 @@ class MyStatsMathTest {
         assertEquals("09:05", recentTime(at, StatsRange.Today))
         assertEquals("12/3 09:05", recentTime(at, StatsRange.Week))
         assertEquals("--:--", recentTime(null, StatsRange.Today))
+    }
+
+    @Test
+    fun `hourly trend folds into one bucket per day of the window`() {
+        val hourly = listOf(
+            TrendBucket(d(12, 1).atTime(9, 0), 5),
+            TrendBucket(d(12, 1).atTime(14, 0), 3),
+            TrendBucket(thu.atTime(8, 0), 2)
+        )
+        assertEquals(
+            listOf(
+                TrendBucket(d(11, 30).atStartOfDay(), 0),
+                TrendBucket(d(12, 1).atStartOfDay(), 8),
+                TrendBucket(d(12, 2).atStartOfDay(), 0),
+                TrendBucket(thu.atStartOfDay(), 2)
+            ),
+            dailyFromHourly(hourly, DateWindow(d(11, 30), thu))
+        )
+    }
+
+    @Test
+    fun `window label is one day or a dash range`() {
+        assertEquals("12/3", formatWindow(DateWindow(thu, thu)))
+        assertEquals("12/1–12/3", formatWindow(DateWindow(d(12, 1), thu)))
+        assertEquals("11/30–12/3", formatWindow(DateWindow(d(11, 30), thu)))
+    }
+
+    @Test
+    fun `tap x maps to the nearest bar and is clamped`() {
+        assertEquals(0, barIndexAt(0f, 100f, 10))
+        assertEquals(3, barIndexAt(35f, 100f, 10))
+        assertEquals(9, barIndexAt(99.9f, 100f, 10))
+        assertEquals(9, barIndexAt(120f, 100f, 10))
+        assertEquals(0, barIndexAt(-5f, 100f, 10))
+        assertEquals(0, barIndexAt(10f, 0f, 10))
+    }
+
+    @Test
+    fun `axis label step leaves room for the widest label`() {
+        assertEquals(1, axisLabelStep(widestLabelPx = 20f, gapPx = 6f, slotPx = 30f))
+        assertEquals(2, axisLabelStep(widestLabelPx = 50f, gapPx = 6f, slotPx = 28f))
+        // 系统字体放大 1.3 倍：同一个标签量出来更宽，隔得更稀
+        assertEquals(3, axisLabelStep(widestLabelPx = 50f * 1.3f, gapPx = 6f, slotPx = 28f))
+        assertEquals(1, axisLabelStep(widestLabelPx = 40f, gapPx = 6f, slotPx = 0f))
     }
 }

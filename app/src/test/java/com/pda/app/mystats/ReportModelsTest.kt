@@ -39,6 +39,13 @@ class ReportModelsTest {
     }
 
     @Test
+    fun `trend buckets with an unparsable time are skipped`() {
+        val json = """{"trend":[{"bucket":"not-a-time","counts":{"Receiving":5}},{"bucket":"2026-12-03T09:00:00","counts":{"Receiving":2}}]}"""
+        val t = statsTestJson.decodeFromString<DailyThroughputDto>(json).toThroughput()
+        assertEquals(listOf(TrendBucket(LocalDateTime.of(2026, 12, 3, 9, 0), 2)), t.trend)
+    }
+
+    @Test
     fun `missing summary stage counts as zero`() {
         val t = statsTestJson.decodeFromString<DailyThroughputDto>("""{"summary":[],"trend":[],"customers":[]}""").toThroughput()
         assertEquals(0, t.receiving)

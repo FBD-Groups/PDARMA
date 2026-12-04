@@ -201,7 +201,8 @@ object SpanishStrings : AppStrings {
     override val stats_today = "Hoy"
     override val stats_week = "Esta semana"
     override val stats_month = "Este mes"
-    override val stats_scopeNote = "Solo unidades registradas por ti (almacén actual)"
+    override fun stats_scopeNote(window: String, warehouseCode: String?) =
+        "$window · Solo unidades registradas por ti (${warehouseCode ?: "almacén actual"})"
     override val stats_items = "Unidades recibidas"
     override val stats_packages = "Paquetes en muelle"
     override val stats_customers = "Clientes"

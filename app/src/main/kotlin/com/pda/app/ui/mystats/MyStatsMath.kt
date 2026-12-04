@@ -8,6 +8,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
+import kotlin.math.ceil
 
 enum class StatsRange { Today, Week, Month }
 
@@ -87,6 +88,41 @@ fun chartBars(range: StatsRange, trend: List<TrendBucket>): List<Bar> = when (ra
     StatsRange.Week -> trend.map { Bar(it.start.format(MONTH_SLASH_DAY), it.receiving) }
     StatsRange.Month -> trend.map { Bar(it.start.dayOfMonth.toString(), it.receiving) }
 }
+
+/**
+ * 把按小时的 trend 合成按天的桶，窗口里每天一个（没数据的天记 0）。
+ * 本周窗口不超过 7 天，一次按小时请求就能同时出图和算小时数，省掉按天那一次。
+ */
+fun dailyFromHourly(hourly: List<TrendBucket>, window: DateWindow): List<TrendBucket> {
+    val byDay = hourly.groupBy { it.start.toLocalDate() }.mapValues { (_, v) -> v.sumOf { it.receiving } }
+    val out = mutableListOf<TrendBucket>()
+    var day = window.from
+    while (!day.isAfter(window.to)) {
+        out += TrendBucket(day.atStartOfDay(), byDay[day] ?: 0)
+        day = day.plusDays(1)
+    }
+    return out
+}
+
+/** 柱状图整张图一个点击区域：按点击的横坐标找对应的柱子（等宽排列）。 */
+fun barIndexAt(x: Float, width: Float, count: Int): Int {
+    if (count <= 0 || width <= 0f) return 0
+    return (x / width * count).toInt().coerceIn(0, count - 1)
+}
+
+/**
+ * 隔几根柱子标一个横轴标签：相邻两个标签的中心距（step × 每根柱子宽）
+ * 至少要放下最宽的标签加上间隔。标签宽度按实际字号量，系统字体放大时自动标得更稀。
+ */
+fun axisLabelStep(widestLabelPx: Float, gapPx: Float, slotPx: Float): Int {
+    if (slotPx <= 0f) return 1
+    return ceil((widestLabelPx + gapPx) / slotPx).toInt().coerceAtLeast(1)
+}
+
+/** 统计范围的日期：单天显示 `12/3`，多天显示 `12/1–12/3`。 */
+fun formatWindow(window: DateWindow): String =
+    if (window.from == window.to) window.from.format(MONTH_SLASH_DAY)
+    else "${window.from.format(MONTH_SLASH_DAY)}–${window.to.format(MONTH_SLASH_DAY)}"
 
 /** 最近录入的时间：今日档只显示时分，其他档带日期。 */
 fun recentTime(at: LocalDateTime?, range: StatsRange): String = when {

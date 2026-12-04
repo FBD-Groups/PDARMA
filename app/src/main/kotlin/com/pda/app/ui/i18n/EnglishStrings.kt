@@ -201,7 +201,8 @@ object EnglishStrings : AppStrings {
     override val stats_today = "Today"
     override val stats_week = "This week"
     override val stats_month = "This month"
-    override val stats_scopeNote = "Only units you entered (current warehouse)"
+    override fun stats_scopeNote(window: String, warehouseCode: String?) =
+        "$window · Only units you entered (${warehouseCode ?: "current warehouse"})"
     override val stats_items = "Units received"
     override val stats_packages = "Dock packages"
     override val stats_customers = "Customers"

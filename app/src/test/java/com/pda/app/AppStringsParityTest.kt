@@ -90,6 +90,10 @@ class AppStringsParityTest {
         impls.forEach { (name, s) ->
             val v = s.stats_barValue("9:00", 12)
             assertTrue("$name barValue", v.contains("9:00") && v.contains("12"))
+            val scope = s.stats_scopeNote("12/1–12/3", "CA01")
+            assertTrue("$name scopeNote", scope.contains("12/1–12/3") && scope.contains("CA01"))
+            val noCode = s.stats_scopeNote("12/3", null)
+            assertTrue("$name scopeNote fallback", noCode.contains("12/3") && !noCode.contains("null"))
         }
     }
 }

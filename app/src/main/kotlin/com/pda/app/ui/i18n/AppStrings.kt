@@ -214,7 +214,8 @@ interface AppStrings {
     val stats_today: String
     val stats_week: String
     val stats_month: String
-    val stats_scopeNote: String
+    /** 统计范围说明，如「12/1–12/3 · 仅统计本人录入（CA01）」；[warehouseCode] 为 null 时写「当前仓库」。 */
+    fun stats_scopeNote(window: String, warehouseCode: String?): String
     val stats_items: String
     val stats_packages: String
     val stats_customers: String

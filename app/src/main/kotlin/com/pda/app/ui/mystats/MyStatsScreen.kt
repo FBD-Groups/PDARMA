@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
@@ -30,6 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pda.app.data.api.model.RecentEntry
 import com.pda.app.ui.components.PdaTopBar
@@ -39,6 +42,8 @@ import com.pda.app.ui.i18n.LocalAppStrings
 @Composable
 fun MyStatsScreen(onBack: () -> Unit, viewModel: MyStatsViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    // 回到这一页（比如录完货返回）静默刷新；首次进入时正在加载，不会重复请求
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
     MyStatsContent(state = state, onBack = onBack, onRange = viewModel::selectRange, onRetry = viewModel::retry)
 }
 
@@ -51,30 +56,42 @@ private fun MyStatsContent(
 ) {
     val s = LocalAppStrings.current
     Scaffold(topBar = { PdaTopBar(title = s.stats_title, onBack = onBack) }) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (state.content == StatsContent.NoPermission) {
-                Text(s.stats_noPermission, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
-                return@Column
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (state.content == StatsContent.NoPermission) {
+                    Text(s.stats_noPermission, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
+                    return@Column
+                }
+                RangeSelector(selected = state.range, onSelect = onRange)
+                // 有数据时以数据自己的范围为准（静默刷新失败留着的旧数据也对得上）
+                val window = (state.content as? StatsContent.Ready)?.stats?.window ?: state.window
+                if (window != null) {
+                    Text(
+                        s.stats_scopeNote(formatWindow(window), state.warehouseCode),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                when (val c = state.content) {
+                    StatsContent.Loading -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                    StatsContent.Error -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(s.stats_loadFailed, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+                        TextButton(onClick = onRetry) { Text(s.common_retry) }
+                    }
+                    is StatsContent.Ready -> StatsBody(c.stats)
+                    StatsContent.NoPermission -> Unit
+                }
             }
-            RangeSelector(selected = state.range, onSelect = onRange)
-            Text(s.stats_scopeNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            when (val c = state.content) {
-                StatsContent.Loading -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-                StatsContent.Error -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(s.stats_loadFailed, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onRetry) { Text(s.common_retry) }
-                }
-                is StatsContent.Ready -> StatsBody(c.stats)
-                StatsContent.NoPermission -> Unit
+            if (state.refreshing) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
             }
         }
     }
@@ -125,6 +142,10 @@ private fun StatsBody(stats: MyStats) {
                         if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         RecentRow(e, stats.range)
                     }
+                }
+            } else if (stats.recentFailed) {
+                SectionCard(s.stats_recent) {
+                    Text(s.stats_loadFailed, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             }
         }
