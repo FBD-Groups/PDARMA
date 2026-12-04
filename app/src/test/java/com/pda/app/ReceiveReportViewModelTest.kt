@@ -111,6 +111,22 @@ class ReceiveReportViewModelTest {
 
     private fun ReceiveReportViewModel.productSuccess() = productState.value as ProductReceivingUiState.Success
 
+    /** 按 [server]（时间倒序，可在测试中改动）分页回答明细请求，total 就是它的长度。 */
+    private fun serve(server: List<RecentEntry>) {
+        statsRepo.detailsAnswer = { call ->
+            NetworkResult.Success(RecentEntryPage(server.size, server.drop((call.page - 1) * pageSize).take(pageSize)))
+        }
+    }
+
+    /** 今天 180 条 + 昨天 20 条（昨天后面还有页），共 380 条。 */
+    private fun serveTodayAndPartOfYesterday() {
+        val yesterday = TODAY.minusDays(1)
+        val yesterdays = (0 until 20).map { i ->
+            RecentEntry(yesterday.atTime(18, 0).minusMinutes(i.toLong()), "SKU", "Y$i", "Pecron", label = "Y$i")
+        }
+        statsRepo.detailsAnswer = { NetworkResult.Success(RecentEntryPage(380, entries(1, 180) + yesterdays)) }
+    }
+
     @Test
     fun `product tab loads lazily on first selection with this user's three-day window`() = runTest(dispatcher) {
         session.start("token", statsUser())
@@ -160,13 +176,7 @@ class ReceiveReportViewModelTest {
     fun `day header shows the day total from daily-throughput while the oldest day is only partly loaded`() = runTest(dispatcher) {
         // 第一页 200 条：今天 180 条 + 昨天 20 条；昨天实际 200 条
         val yesterday = TODAY.minusDays(1)
-        statsRepo.detailsAnswer = {
-            val todays = entries(1, 180)
-            val yesterdays = (0 until 20).map { i ->
-                RecentEntry(yesterday.atTime(18, 0).minusMinutes(i.toLong()), "SKU", "Y$i", "Pecron", label = "Y$i")
-            }
-            NetworkResult.Success(RecentEntryPage(380, todays + yesterdays))
-        }
+        serveTodayAndPartOfYesterday()
         statsRepo.throughputAnswer = {
             NetworkResult.Success(throughput(trend = listOf(dayBucket(TODAY.minusDays(2), 0), dayBucket(yesterday, 200), dayBucket(TODAY, 180))))
         }
@@ -180,18 +190,106 @@ class ReceiveReportViewModelTest {
 
     @Test
     fun `when day totals fail the partly loaded oldest day is marked as a lower bound`() = runTest(dispatcher) {
-        val yesterday = TODAY.minusDays(1)
-        statsRepo.detailsAnswer = {
-            val yesterdays = (0 until 20).map { i ->
-                RecentEntry(yesterday.atTime(18, 0).minusMinutes(i.toLong()), "SKU", "Y$i", "Pecron", label = "Y$i")
-            }
-            NetworkResult.Success(RecentEntryPage(380, entries(1, 180) + yesterdays))
-        }
+        serveTodayAndPartOfYesterday()
         statsRepo.throughputAnswer = { NetworkResult.Error("boom", 500) }
         val vm = productVm()
         val days = vm.productSuccess().days
         assertEquals(listOf(180, 20), days.map { it.count })
         assertEquals(listOf(false, true), days.map { it.countIsPartial })
+    }
+
+    @Test
+    fun `page 1 shows before the day totals arrive and the headers update when they do`() = runTest(dispatcher) {
+        serveTodayAndPartOfYesterday()
+        statsRepo.throughputAnswer = {
+            NetworkResult.Success(throughput(trend = listOf(dayBucket(TODAY.minusDays(1), 200), dayBucket(TODAY, 180))))
+        }
+        val totalsGate = CompletableDeferred<Unit>()
+        statsRepo.gate = totalsGate
+        val vm = productVm()
+
+        // 总数还没回来：明细已显示，表头按已加载条数，最早那天「N+」
+        assertEquals(listOf(180, 20), vm.productSuccess().days.map { it.count })
+        assertEquals(listOf(false, true), vm.productSuccess().days.map { it.countIsPartial })
+
+        totalsGate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(180, 200), vm.productSuccess().days.map { it.count })
+        assertEquals(listOf(false, false), vm.productSuccess().days.map { it.countIsPartial })
+    }
+
+    @Test
+    fun `day totals arriving late for an older load are not applied to a newer one`() = runTest(dispatcher) {
+        statsRepo.detailsAnswer = { NetworkResult.Success(RecentEntryPage(1, entries(1, 1))) }
+        val oldGate = CompletableDeferred<Unit>()
+        statsRepo.gate = oldGate
+        val vm = productVm()
+        assertEquals(1, vm.productSuccess().days.single().count)
+
+        clock.advance(stale)
+        val newGate = CompletableDeferred<Unit>()
+        statsRepo.gate = newGate
+        statsRepo.throughputAnswer = { NetworkResult.Success(throughput(trend = listOf(dayBucket(TODAY, 7)))) }
+        vm.onEnter()
+        advanceUntilIdle()
+        newGate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(7, vm.productSuccess().days.single().count)
+
+        statsRepo.throughputAnswer = { NetworkResult.Success(throughput(trend = listOf(dayBucket(TODAY, 50)))) }
+        oldGate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(7, vm.productSuccess().days.single().count)
+        assertEquals(2, statsRepo.throughputCalls.size)
+    }
+
+    @Test
+    fun `a silent refresh merges new entries into the loaded pages and keeps the next page`() = runTest(dispatcher) {
+        val server = (entries(1, pageSize) + entries(2, pageSize) + entries(3, 100)).toMutableList()
+        serve(server)
+        val vm = productVm()
+        vm.loadMoreProducts()
+        advanceUntilIdle()
+        assertEquals(400, vm.productSuccess().days.single().entries.size)
+
+        // 期间又收了一件：排在最前面，其余整体后移一位
+        server.add(0, RecentEntry(LocalDateTime.of(2026, 12, 3, 9, 30), "SKU", "NEW", "Pecron", label = "NEW"))
+        clock.advance(stale)
+        vm.onEnter()
+        advanceUntilIdle()
+        assertEquals(listOf(1, 2, 1), statsRepo.detailsCalls.map { it.page })
+        val refreshed = vm.productSuccess()
+        assertEquals(401, refreshed.days.single().entries.size)   // 第二页没被收回
+        assertEquals("NEW", refreshed.days.single().entries.first().serialNumber)
+        assertTrue(refreshed.hasMore)
+
+        vm.loadMoreProducts()   // 接着取第三页，与已加载的重叠一条（去重），不漏行
+        advanceUntilIdle()
+        assertEquals(listOf(1, 2, 1, 3), statsRepo.detailsCalls.map { it.page })
+        assertEquals(server.map { it.label }, vm.productSuccess().days.single().entries.map { it.label })
+        assertFalse(vm.productSuccess().hasMore)
+    }
+
+    @Test
+    fun `a silent refresh after a void reloads from page 1 rather than risk skipping rows`() = runTest(dispatcher) {
+        val server = (entries(1, pageSize) + entries(2, 100)).toMutableList()
+        serve(server)
+        val vm = productVm()
+        vm.loadMoreProducts()
+        advanceUntilIdle()
+
+        server.removeAt(50)   // 作废一件：后面的整体前移，按旧页码翻页会漏一行
+        clock.advance(stale)
+        vm.onEnter()
+        advanceUntilIdle()
+        val refreshed = vm.productSuccess()
+        assertEquals(200, refreshed.days.single().entries.size)
+        assertTrue(refreshed.hasMore)
+
+        vm.loadMoreProducts()
+        advanceUntilIdle()
+        assertEquals(listOf(1, 2, 1, 2), statsRepo.detailsCalls.map { it.page })
+        assertEquals(server.map { it.label }, vm.productSuccess().days.single().entries.map { it.label })
     }
 
     @Test
@@ -295,25 +393,36 @@ class ReceiveReportViewModelTest {
     }
 
     @Test
-    fun `dock tab reloads quietly on return from a batch detail when stale`() = runTest(dispatcher) {
+    fun `dock tab reloads quietly on every return from a batch detail, even within the freshness window`() = runTest(dispatcher) {
         session.start("token", statsUser())
-        dockRepo.batches = listOf(ReceivedBatch(1, "B-1", LocalDateTime.of(2026, 12, 3, 8, 0), 4))
+        dockRepo.batches = listOf(
+            ReceivedBatch(1, "B-1", LocalDateTime.of(2026, 12, 3, 8, 0), 4),
+            ReceivedBatch(2, "B-2", LocalDateTime.of(2026, 12, 3, 9, 0), 2)
+        )
         val vm = vm()
         vm.onEnter()
         advanceUntilIdle()
         assertEquals(1, dockRepo.batchCalls)
 
-        vm.onEnter()   // 转屏：数据还新鲜
-        advanceUntilIdle()
-        assertEquals(1, dockRepo.batchCalls)
-
-        clock.advance(stale)
-        dockRepo.batches = dockRepo.batches + ReceivedBatch(2, "B-2", LocalDateTime.of(2026, 12, 3, 9, 0), 2)
-        vm.onEnter()   // 从批次详情返回
+        // 在详情里作废了一个包裹，几秒内就返回
+        clock.advance(Duration.ofSeconds(5))
+        dockRepo.batches = listOf(dockRepo.batches[0].copy(itemCount = 3), dockRepo.batches[1])
+        vm.onEnter()
         advanceUntilIdle()
         assertEquals(2, dockRepo.batchCalls)
         val days = (vm.uiState.value as ReceiveReportUiState.Success).days
-        assertEquals(listOf("B-2", "B-1"), days.single().batches.map { it.batchNumber })
+        assertEquals(listOf(2, 3), days.single().batches.map { it.itemCount })
+
+        // 切页签回来仍按新鲜期：刚加载过就不再请求
+        vm.selectTab(ReportTab.Products)
+        vm.selectTab(ReportTab.Dock)
+        advanceUntilIdle()
+        assertEquals(2, dockRepo.batchCalls)
+        clock.advance(stale)
+        vm.selectTab(ReportTab.Products)
+        vm.selectTab(ReportTab.Dock)
+        advanceUntilIdle()
+        assertEquals(3, dockRepo.batchCalls)
     }
 
     @Test

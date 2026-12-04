@@ -27,7 +27,7 @@ object SpanishStrings : AppStrings {
     override val home_receiveReport = "Detalle de recepción"
     override val home_logout = "Cerrar sesión"
 
-    override val dock_title = "Recepción"
+    override val dock_title = "Recepción en muelle"
     override fun dock_batchTitle(number: String) = "Lote $number"
     override val dock_inputMethod = "Método de Entrada"
     override val dock_inputMethodPicture = "Foto"

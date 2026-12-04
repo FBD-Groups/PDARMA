@@ -71,7 +71,7 @@ fun ReceiveReportScreen(
     val locale = LocalAppLanguage.current.locale
 
     // 每次进入本页（含从批次详情返回）只刷新当前页签；已有列表时静默刷新避免闪屏。
-    // 转屏也会重跑这里：ViewModel 对 FRESH_FOR（30 秒）内加载过的数据不刷新，免得把已加载的几页收回第一页。
+    // 转屏也会重跑这里：码头收货照常静默刷新；产品收货 30 秒内加载过就不刷新，刷新时也保留已加载的页。
     LaunchedEffect(Unit) { viewModel.onEnter() }
 
     // 放在页签切换之外：切页签再切回来各自的滚动位置还在（rememberLazyListState 可存档，转屏也保留）
