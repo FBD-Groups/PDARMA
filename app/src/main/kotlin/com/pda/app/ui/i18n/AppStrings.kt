@@ -18,6 +18,8 @@ interface AppStrings {
 
     /** Shared item count: Dock status bar, Batch Detail header, Receive Report totals. */
     fun itemCount(n: Int): String
+    /** Lower-bound item count ("N+") when only part of a day is loaded (Receiving Details). */
+    fun itemCountAtLeast(n: Int): String
 
     // ── Login ───────────────────────────────────────────────────────────────
     val login_subtitle: String
@@ -96,11 +98,10 @@ interface AppStrings {
     val report_today: String
     val report_yesterday: String
     fun report_daySummary(batches: Int, items: Int): String
-    val report_tabDock: String
     val report_tabProducts: String
     val report_productEmpty: String
     val report_productNoPermission: String
-    val report_productLoadFailed: String
+    val report_loadFailed: String
     val report_loadMore: String
     // ── Receiving Entry ───────────────────────────────────────────────────────
     val home_receivingEntry: String

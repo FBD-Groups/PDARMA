@@ -39,6 +39,7 @@ class AppStringsParityTest {
         impls.forEach { (name, s) ->
             assertTrue("$name greeting", s.home_greeting("Ana").contains("Ana"))
             assertTrue("$name itemCount", s.itemCount(3).contains("3"))
+            assertTrue("$name itemCountAtLeast", s.itemCountAtLeast(3).contains("3+"))
             assertTrue("$name batchTitle", s.dock_batchTitle("B-1").contains("B-1"))
             assertTrue("$name batchClosed", s.dock_batchClosed("B-1").contains("B-1"))
             assertTrue("$name daySummary", s.report_daySummary(2, 5).isNotBlank())

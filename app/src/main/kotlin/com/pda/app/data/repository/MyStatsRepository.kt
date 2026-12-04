@@ -79,7 +79,7 @@ open class MyStatsRepository @Inject constructor(private val api: ReportApiServi
         }
     }.flowOn(Dispatchers.IO)
 
-    /** 收货明细的一页（后端按时间倒序，pageSize 上限 100），带 total 供「加载更多」判断。 */
+    /** 收货明细的一页（后端按时间倒序，pageSize 夹在 1–200），带 total 供「加载更多」判断。 */
     open fun receivingDetails(
         warehouseId: Int,
         from: LocalDate,

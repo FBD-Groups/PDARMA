@@ -42,6 +42,8 @@ data class DailyThroughputDto(
 data class WorkDetailRowDto(
     val at: String = "",
     val stage: String = "",
+    /** 单元标签号（ReceivingUnitDetail.LabelSerialNumber，后端唯一索引），可能为空。 */
+    val label: String? = null,
     val serialNumber: String? = null,
     val trackingNumber: String? = null,
     val sku: String? = null,
@@ -65,13 +67,17 @@ data class Throughput(
     val customers: List<CustomerCount>
 )
 
-/** 一条收货明细。trackingNumber 在末尾带默认值，「我的收货」原有的构造调用不受影响。 */
+/**
+ * 一条收货明细。trackingNumber / label 在末尾带默认值，「我的收货」原有的构造调用不受影响。
+ * label 是单元标签号（后端唯一），收货明细页用它去重、做列表 key。
+ */
 data class RecentEntry(
     val at: LocalDateTime?,
     val sku: String?,
     val serialNumber: String?,
     val customer: String?,
-    val trackingNumber: String? = null
+    val trackingNumber: String? = null,
+    val label: String? = null
 )
 
 /** 明细接口的一页：total 是后端按筛选条件算的总条数，用来判断还有没有下一页。 */
@@ -97,6 +103,6 @@ fun DailyThroughputDto.toThroughput(): Throughput = Throughput(
 )
 
 fun WorkDetailRowDto.toRecentEntry(): RecentEntry =
-    RecentEntry(ServerTime.parse(at), sku.clean(), serialNumber.clean(), customer.clean(), trackingNumber.clean())
+    RecentEntry(ServerTime.parse(at), sku.clean(), serialNumber.clean(), customer.clean(), trackingNumber.clean(), label.clean())
 
 fun WorkDetailPageDto.toRecentEntryPage(): RecentEntryPage = RecentEntryPage(total, items.map { it.toRecentEntry() })

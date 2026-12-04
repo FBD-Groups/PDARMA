@@ -12,7 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -68,7 +71,12 @@ fun ReceiveReportScreen(
     val locale = LocalAppLanguage.current.locale
 
     // 每次进入本页（含从批次详情返回）只刷新当前页签；已有列表时静默刷新避免闪屏。
+    // 转屏也会重跑这里：ViewModel 对 FRESH_FOR（30 秒）内加载过的数据不刷新，免得把已加载的几页收回第一页。
     LaunchedEffect(Unit) { viewModel.onEnter() }
+
+    // 放在页签切换之外：切页签再切回来各自的滚动位置还在（rememberLazyListState 可存档，转屏也保留）
+    val dockListState = rememberLazyListState()
+    val productListState = rememberLazyListState()
 
     Scaffold(
         topBar = { PdaTopBar(title = strings.report_title, onBack = onBack) }
@@ -82,7 +90,8 @@ fun ReceiveReportScreen(
                         text = {
                             Text(
                                 when (tab) {
-                                    ReportTab.Dock -> strings.report_tabDock
+                                    // 与首页码头收货磁贴同名
+                                    ReportTab.Dock -> strings.home_dockReceive
                                     ReportTab.Products -> strings.report_tabProducts
                                 }
                             )
@@ -94,6 +103,7 @@ fun ReceiveReportScreen(
                 when (selectedTab) {
                     ReportTab.Dock -> DockTab(
                         state = uiState,
+                        listState = dockListState,
                         strings = strings,
                         locale = locale,
                         onRetry = { viewModel.load(showLoading = true) },
@@ -101,6 +111,7 @@ fun ReceiveReportScreen(
                     )
                     ReportTab.Products -> ProductTab(
                         state = productState,
+                        listState = productListState,
                         strings = strings,
                         locale = locale,
                         onRetry = viewModel::retryProducts,
@@ -116,6 +127,7 @@ fun ReceiveReportScreen(
 @Composable
 private fun DockTab(
     state: ReceiveReportUiState,
+    listState: LazyListState,
     strings: AppStrings,
     locale: Locale,
     onRetry: () -> Unit,
@@ -124,9 +136,12 @@ private fun DockTab(
     when (state) {
         is ReceiveReportUiState.Loading -> CenteredMessage(strings.common_loading)
         is ReceiveReportUiState.Empty -> CenteredMessage(strings.report_empty)
-        is ReceiveReportUiState.Error -> CenteredError(state.message, strings.common_retry, onRetry)
+        is ReceiveReportUiState.Error -> when (state.reason) {
+            DockError.NoWarehouse -> CenteredMessage(strings.home_selectWarehouseFirst)
+            DockError.LoadFailed -> CenteredError(strings.report_loadFailed, strings.common_retry, onRetry)
+        }
         is ReceiveReportUiState.Success ->
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 state.days.forEach { day ->
                     stickyHeader(key = "header-${day.date}") {
                         val total = day.batches.sumOf { it.itemCount }
@@ -148,6 +163,7 @@ private fun DockTab(
 @Composable
 private fun ProductTab(
     state: ProductReceivingUiState,
+    listState: LazyListState,
     strings: AppStrings,
     locale: Locale,
     onRetry: () -> Unit,
@@ -157,18 +173,18 @@ private fun ProductTab(
         ProductReceivingUiState.Idle, ProductReceivingUiState.Loading -> CenteredMessage(strings.common_loading)
         ProductReceivingUiState.NoPermission -> CenteredMessage(strings.report_productNoPermission)
         ProductReceivingUiState.Empty -> CenteredMessage(strings.report_productEmpty)
-        ProductReceivingUiState.Error -> CenteredError(strings.report_productLoadFailed, strings.common_retry, onRetry)
+        ProductReceivingUiState.Error -> CenteredError(strings.report_loadFailed, strings.common_retry, onRetry)
         is ProductReceivingUiState.Success ->
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 state.days.forEach { day ->
                     stickyHeader(key = "product-header-${day.date}") {
                         DayHeader(
                             label = dayHeaderLabel(day.kind, day.date, strings, locale),
-                            summary = strings.itemCount(day.entries.size)
+                            summary = if (day.countIsPartial) strings.itemCountAtLeast(day.count)
+                            else strings.itemCount(day.count)
                         )
                     }
-                    // 明细没有唯一 id，用位置做 key
-                    items(day.entries) { entry ->
+                    itemsIndexed(day.entries, key = { index, entry -> productRowKey(entry, day.date, index) }) { _, entry ->
                         ProductRow(entry)
                         HorizontalDivider()
                     }
@@ -272,6 +288,10 @@ private fun BatchRow(batch: ReceivedBatch, onClick: () -> Unit) {
     }
 }
 
+/** 列表 key：标签号已去重、唯一；没有标签号的按当天内位置，前缀不同不会与标签号冲突。 */
+private fun productRowKey(entry: RecentEntry, date: LocalDate, index: Int): String =
+    entry.label?.let { "label:$it" } ?: "row:$date:$index"
+
 /** 一条产品收货明细（只读，不可点）。 */
 @Composable
 private fun ProductRow(entry: RecentEntry) {
@@ -338,7 +358,7 @@ private fun LoadMoreFooter(loading: Boolean, failed: Boolean, strings: AppString
         } else {
             if (failed) {
                 Text(
-                    strings.report_productLoadFailed,
+                    strings.report_loadFailed,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )

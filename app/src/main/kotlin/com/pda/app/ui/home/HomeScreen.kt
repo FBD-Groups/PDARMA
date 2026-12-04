@@ -199,7 +199,7 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // 今日卡片（点进「我的收货」）；功能磁贴：第一行收货（码头收货 / 收货录入），第二行收货报表
+            // 今日卡片（点进「我的收货」）；功能磁贴：第一行收货（Dock 收货 / 产品收货），第二行收货明细
             val goWith: ((Int) -> Unit) -> Unit = { navigate ->
                 val wh = uiState.selectedWarehouse
                 if (wh == null) {

@@ -2,9 +2,12 @@ package com.pda.app
 
 import com.pda.app.data.api.model.ReceivedBatch
 import com.pda.app.data.api.model.RecentEntry
+import com.pda.app.data.api.model.TrendBucket
 import com.pda.app.ui.receivereport.DayKind
 import com.pda.app.ui.receivereport.buildProductReport
 import com.pda.app.ui.receivereport.buildReceiveReport
+import com.pda.app.ui.receivereport.mergeProductEntries
+import com.pda.app.ui.receivereport.receivingDayTotals
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDate
@@ -97,5 +100,70 @@ class ReceiveReportTest {
     @Test
     fun `no product entries yields empty report`() {
         assertEquals(0, buildProductReport(emptyList(), today).size)
+    }
+
+    /** 今天 3 条全部已加载，昨天只加载到 1 条（后面还有页）。 */
+    private val partlyLoaded = listOf(
+        entry("T1", LocalDateTime.of(2026, 6, 17, 10, 0)),
+        entry("T2", LocalDateTime.of(2026, 6, 17, 9, 0)),
+        entry("T3", LocalDateTime.of(2026, 6, 17, 8, 0)),
+        entry("Y1", LocalDateTime.of(2026, 6, 16, 18, 0))
+    )
+
+    @Test
+    fun `day count comes from the day totals, not the loaded rows`() {
+        val totals = mapOf(today to 3, today.minusDays(1) to 180, today.minusDays(2) to 0)
+        val days = buildProductReport(partlyLoaded, today, totals, hasMore = true)
+        assertEquals(listOf(3, 1), days.map { it.entries.size })
+        assertEquals(listOf(3, 180), days.map { it.count })
+        assertEquals(listOf(false, false), days.map { it.countIsPartial })
+    }
+
+    @Test
+    fun `day total never shows fewer than the loaded rows`() {
+        // 总数先取、明细后取，中间又录了一条
+        val days = buildProductReport(partlyLoaded, today, mapOf(today to 2, today.minusDays(1) to 1))
+        assertEquals(listOf(3, 1), days.map { it.count })
+    }
+
+    @Test
+    fun `without day totals the partly loaded oldest day is a lower bound`() {
+        val days = buildProductReport(partlyLoaded, today, dayTotals = null, hasMore = true)
+        assertEquals(listOf(3, 1), days.map { it.count })
+        assertEquals(listOf(false, true), days.map { it.countIsPartial })
+    }
+
+    @Test
+    fun `a day missing from the totals falls back on its own`() {
+        val days = buildProductReport(partlyLoaded, today, mapOf(today to 3), hasMore = true)
+        assertEquals(listOf(3, 1), days.map { it.count })
+        assertEquals(listOf(false, true), days.map { it.countIsPartial })
+    }
+
+    @Test
+    fun `everything loaded means loaded counts are exact`() {
+        val days = buildProductReport(partlyLoaded, today, dayTotals = null, hasMore = false)
+        assertEquals(listOf(false, false), days.map { it.countIsPartial })
+    }
+
+    @Test
+    fun `day totals sum the receiving count per day bucket`() {
+        val trend = listOf(
+            TrendBucket(LocalDateTime.of(2026, 6, 16, 0, 0), 12),
+            TrendBucket(LocalDateTime.of(2026, 6, 17, 0, 0), 5)
+        )
+        assertEquals(mapOf(today.minusDays(1) to 12, today to 5), receivingDayTotals(trend))
+    }
+
+    @Test
+    fun `merging pages drops rows seen before, by label or else by equality`() {
+        val a = entry("A", LocalDateTime.of(2026, 6, 17, 10, 0)).copy(label = "LA")
+        val b = entry("B", LocalDateTime.of(2026, 6, 17, 9, 0)).copy(label = "LB")
+        val noLabel = entry("N", LocalDateTime.of(2026, 6, 17, 8, 0))
+        // 同一单元在第二页里其它字段有差异，也按标签号认出来
+        val aAgain = a.copy(sku = "SKU-A2")
+        val merged = mergeProductEntries(listOf(a, b, noLabel), listOf(aAgain, noLabel, entry("C", null)))
+        assertEquals(listOf("A", "B", "N", "C"), merged.map { it.serialNumber })
+        assertEquals("SKU-A", merged.first().sku)
     }
 }
