@@ -37,6 +37,11 @@ class AndroidImageEncoder @Inject constructor() : ImageEncoder {
     }
 
     override suspend fun rotate90(source: File, target: File) = withContext(Dispatchers.IO) {
+        // 只有 JPEG 走「改方向标记」：PNG / WebP（相册截图等）浏览器不一定认 EXIF 方向，网页上会显示歪，重新编码成 JPEG。
+        if (!isJpeg(source)) {
+            reencodeRotated(source, target)
+            return@withContext
+        }
         source.copyTo(target, overwrite = true)
         val exifRotated = try {
             val exif = ExifInterface(target.absolutePath)
@@ -49,6 +54,12 @@ class AndroidImageEncoder @Inject constructor() : ImageEncoder {
             false
         }
         if (!exifRotated) reencodeRotated(source, target)
+    }
+
+    private fun isJpeg(file: File): Boolean {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        return bounds.outMimeType == "image/jpeg"
     }
 
     /** 兜底：按 EXIF 转正、再转 90°，缩到上传尺寸以内，JPEG 写进 [target]（不带方向标记）。 */
