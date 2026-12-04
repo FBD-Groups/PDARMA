@@ -125,7 +125,7 @@ class HomeViewModelTest {
 
         gate.complete(Unit)
         advanceUntilIdle()
-        assertEquals(TodayStats.Ready(TODAY, 12, 1, 12.0), vm.uiState.value.today)
+        assertEquals(TodayStats.Ready(TODAY, 12, 1), vm.uiState.value.today)
         assertEquals(3, statsRepo.throughputCalls.single().warehouseId)
         assertTrue(statsRepo.recentCalls.isEmpty())
     }
@@ -207,7 +207,7 @@ class HomeViewModelTest {
 
         gate.complete(Unit)
         advanceUntilIdle()
-        assertEquals(TodayStats.Ready(TODAY, 5, 1, 5.0), vm.uiState.value.today)
+        assertEquals(TodayStats.Ready(TODAY, 5, 1), vm.uiState.value.today)
         assertEquals(4, statsRepo.throughputCalls.last().warehouseId)
     }
 
@@ -235,6 +235,6 @@ class HomeViewModelTest {
         answerToday(7)
         vm.loadWarehouses()
         settle(vm) { it.warehouseState is WarehouseState.Success }
-        assertEquals(TodayStats.Ready(TODAY, 7, 1, 7.0), vm.uiState.value.today)
+        assertEquals(TodayStats.Ready(TODAY, 7, 1), vm.uiState.value.today)
     }
 }

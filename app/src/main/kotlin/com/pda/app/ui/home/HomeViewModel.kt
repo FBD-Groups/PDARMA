@@ -133,7 +133,7 @@ class HomeViewModel @Inject constructor(
                 s.copy(
                     today = when (result) {
                         is NetworkResult.Success ->
-                            TodayStats.Ready(today, result.data.receiving, result.data.dock, result.data.itemsPerHour)
+                            TodayStats.Ready(today, result.data.receiving, result.data.dock)
                         is NetworkResult.Error -> {
                             Log.w(TAG, "refreshToday failed: ${result.code} ${result.message}")
                             when {

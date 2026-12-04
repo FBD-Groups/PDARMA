@@ -52,7 +52,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pda.app.data.api.model.WarehouseDto
 import com.pda.app.ui.i18n.LocalAppStrings
-import com.pda.app.ui.mystats.formatPerHour
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -311,9 +310,7 @@ private fun TodayCard(today: TodayStats, enabled: Boolean, onClick: () -> Unit) 
                 )
                 is TodayStats.Ready -> Row(modifier = Modifier.fillMaxWidth()) {
                     TodayFigure(strings.stats_items, today.receiving.toString(), Modifier.weight(1f))
-                    TodayFigure(strings.stats_packages, today.dock.toString(), Modifier.weight(1f))
-                    TodayFigure(strings.stats_perHour, formatPerHour(today.itemsPerHour), Modifier.weight(1f))
-                }
+                    TodayFigure(strings.stats_packages, today.dock.toString(), Modifier.weight(1f))                }
                 TodayStats.Hidden -> Unit
             }
         }

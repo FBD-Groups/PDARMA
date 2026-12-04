@@ -24,5 +24,5 @@ sealed interface TodayStats {
     data object Loading : TodayStats
     data object Failed : TodayStats
     /** [date]：这组数字是哪天的；刷新失败时只有同一天的旧数字才留着。 */
-    data class Ready(val date: LocalDate, val receiving: Int, val dock: Int, val itemsPerHour: Double?) : TodayStats
+    data class Ready(val date: LocalDate, val receiving: Int, val dock: Int) : TodayStats
 }
