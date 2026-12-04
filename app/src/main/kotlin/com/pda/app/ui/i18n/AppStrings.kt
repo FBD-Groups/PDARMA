@@ -96,4 +96,115 @@ interface AppStrings {
     val report_today: String
     val report_yesterday: String
     fun report_daySummary(batches: Int, items: Int): String
+    // ── Receiving Entry ───────────────────────────────────────────────────────
+    val home_receivingEntry: String
+    val rcv_title: String
+    val rcv_stepLabel: String
+    val rcv_stepProduct: String
+    val rcv_stepConfirm: String
+    val rcv_manualTracking: String
+    val rcv_trackingInput: String
+    val rcv_start: String
+    val rcv_hintProduct: String
+    val rcv_hintBox: String
+    val rcv_categoryProduct: String
+    val rcv_categoryBox: String
+    val rcv_gallery: String
+    val rcv_deletePhoto: String      // contentDescription
+    val rcv_retryUpload: String      // contentDescription
+    fun rcv_photoCounter(n: Int, max: Int): String
+    fun rcv_photoSummary(total: Int, product: Int, box: Int, max: Int): String
+    fun rcv_goConfirm(n: Int): String
+    val rcv_discardTitle: String
+    val rcv_discardBody: String
+    val rcv_discardConfirm: String
+    val rcv_statusTracking: String
+    val rcv_statusPackage: String
+    val rcv_statusReturnOrder: String
+    val rcv_statusProduct: String
+    val rcv_recognizing: String
+    val rcv_notFound: String
+    val rcv_queryFailed: String
+    val rcv_trackingNotRecognized: String
+    val rcv_retakeLabel: String
+    fun rcv_packageExisting(date: String, saved: Int): String
+    fun rcv_packageCreated(saved: Int): String
+    fun rcv_oldPackage(date: String): String
+    val rcv_labelPhotoFailed: String
+    fun rcv_returnOrderRemaining(number: String, remaining: Int): String
+    val rcv_noReturnOrder: String
+    val rcv_productAmbiguous: String
+    val rcv_customerMissing: String
+    val rcv_alertBanner: String
+    val rcv_photos: String
+    val rcv_retake: String
+    val rcv_recognized: String
+    val rcv_fieldTracking: String
+    val rcv_fieldPackage: String
+    val rcv_fieldCustomer: String
+    val rcv_fieldProduct: String
+    val rcv_fieldSerial: String
+    val rcv_fieldUpc: String
+    val rcv_fieldReturnOrder: String
+    val rcv_change: String
+    fun rcv_packageNth(created: Boolean, nth: Int): String
+    fun rcv_returnOrderLine(number: String, line: Int): String
+    val rcv_needPick: String
+    val rcv_pickCustomer: String
+    val rcv_pickProduct: String
+    val rcv_condition: String
+    val rcv_accessories: String
+    val rcv_accessoryPresent: String
+    val rcv_accessoryMissing: String
+    val rcv_saveNextPackage: String
+    val rcv_saveNextUnit: String
+    val rcv_waitingUploads: String
+    val rcv_checkingAlerts: String
+    val rcv_saving: String
+    val rcv_blockNoPackage: String
+    val rcv_blockCustomerProduct: String
+    val rcv_blockMissingCode: String
+    val rcv_blockCodesCleared: String
+    val rcv_blockAccessories: String
+    val rcv_blockPhotoUpload: String
+    val rcv_pickTitle: String
+    val rcv_tabCustomer: String
+    val rcv_tabProduct: String
+    val rcv_searchCustomer: String
+    val rcv_searchProduct: String
+    val rcv_customerLocked: String
+    val rcv_customerChecking: String
+    val rcv_customerWillChange: String
+    val rcv_productNote: String
+    val rcv_selectCustomerFirst: String
+    val rcv_ok: String
+    val rcv_saved: String
+    val rcv_savedReturnOrderMissing: String
+    fun rcv_customerConflict(name: String): String
+    val rcv_customerChangeBlocked: String
+    val rcv_errNoCustomer: String
+    val rcv_errProductNotFound: String
+    val rcv_errProductAmbiguous: String
+    val rcv_errNoCode: String
+    val rcv_errAccessories: String
+    val rcv_errPackageGone: String
+    val rcv_errServer: String
+    val rcv_notSavedRetry: String
+    fun rcv_duplicateSerial(sn: String): String
+    val rcv_alertTitle: String
+    val rcv_alertAck: String
+    fun rcv_alertOther(serial: String?, rma: String?): String
+    val rcv_uncertainTitle: String
+    fun rcv_serialAlreadyThere(time: String): String
+    val rcv_yesNext: String
+    val rcv_no: String
+    val rcv_recentUnits: String
+    val rcv_noUnits: String
+    val rcv_savedNext: String
+    val rcv_resave: String
+    val rcv_refresh: String
+    val rcv_saveWithoutReturnOrder: String
+    fun rcv_newUnitAppeared(time: String): String
+    val rcv_unitsQueryFailed: String
+    val rcv_probablySaved: String
 }

@@ -63,4 +63,25 @@ class AppStringsParityTest {
         // Sanity: language label itself is translated per language.
         assertEquals(3, names.size)
     }
+
+    @Test
+    fun `receiving entry parameterized strings interpolate in every language`() {
+        impls.forEach { (name, s) ->
+            assertTrue("$name photoCounter", s.rcv_photoCounter(3, 10).contains("3") && s.rcv_photoCounter(3, 10).contains("10"))
+            assertTrue("$name photoSummary", s.rcv_photoSummary(5, 3, 2, 10).contains("5"))
+            assertTrue("$name goConfirm", s.rcv_goConfirm(4).contains("4"))
+            assertTrue("$name packageExisting", s.rcv_packageExisting("12-01", 2).contains("12-01"))
+            assertTrue("$name packageCreated", s.rcv_packageCreated(2).contains("2"))
+            assertTrue("$name oldPackage", s.rcv_oldPackage("10-01").contains("10-01"))
+            assertTrue("$name roRemaining", s.rcv_returnOrderRemaining("RO-1", 3).contains("RO-1"))
+            assertTrue("$name packageNth", s.rcv_packageNth(true, 2).contains("2") && s.rcv_packageNth(false, 2) != s.rcv_packageNth(true, 2))
+            assertTrue("$name roLine", s.rcv_returnOrderLine("RO-1", 2).contains("RO-1"))
+            assertTrue("$name customerConflict", s.rcv_customerConflict("Pecron").contains("Pecron"))
+            assertTrue("$name duplicateSerial", s.rcv_duplicateSerial("SN1").contains("SN1"))
+            assertTrue("$name alertOther", s.rcv_alertOther("SN-B", null).contains("SN-B"))
+            assertTrue("$name alertOther none", s.rcv_alertOther(null, null).isNotBlank())
+            assertTrue("$name serialThere", s.rcv_serialAlreadyThere("09:30").contains("09:30"))
+            assertTrue("$name newUnit", s.rcv_newUnitAppeared("09:31").contains("09:31"))
+        }
+    }
 }
