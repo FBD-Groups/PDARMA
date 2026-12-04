@@ -65,13 +65,15 @@ open class ReceivingEntryRepository @Inject constructor(
         /** 生成标签：第一次 + 失败后重试一次。 */
         private const val LABEL_ATTEMPTS = 2
         private const val LABEL_RETRY_DELAY_MS = 2_000L
+        /** 4xx 里只有这两个是「稍后再试」，其他 4xx（400 没有产品、404 等）重试也没用。 */
+        private val LABEL_RETRYABLE_4XX = setOf(408, 429)
     }
 
     /**
      * 保存后生成标签用的后台 scope。不用调用方的 viewModelScope：存完最后一件马上退出页面，
      * ViewModel 被清掉也要把请求发完（和 ReceivingRepository.acknowledgeAlertBestEffort 同理）。
      */
-    internal var labelScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal val labelScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     internal var labelRetryDelayMs: Long = LABEL_RETRY_DELAY_MS
 
     /** 通用：Loading → 成功映射 / HTTP 错误（保留状态码和后端原文）/ 异常。 */
@@ -225,7 +227,11 @@ open class ReceivingEntryRepository @Inject constructor(
             when {
                 resp.isSuccessful -> {
                     val unitId = createdUnitId(resp.body())
-                    if (unitId != null) generateLabelBestEffort(unitId) else Log.w(TAG, "matchAndReceive: 201 without unit id, label not generated")
+                    if (unitId != null) {
+                        generateLabelBestEffort(unitId)
+                    } else {
+                        Log.w(TAG, "matchAndReceive: 201 without unit id, label not generated")
+                    }
                     SaveResponse.Created
                 }
                 resp.code() in UNCERTAIN_HTTP -> SaveResponse.Uncertain
@@ -247,11 +253,12 @@ open class ReceivingEntryRepository @Inject constructor(
         emit(NetworkResult.Success(outcome))
     }.flowOn(Dispatchers.IO)
 
-    /** 201 的返回体里读新单件 ID。读不出来返回 null：保存已经成功，不能因为读 body 失败当成不确定。 */
+    /**
+     * 201 的返回体里读新单件 ID（Retrofit 已经把 body 整个读进内存，这里只是本地解析）。
+     * 为空、不是 JSON、没有 ID 时返回 null：不生成标签，保存照样算成功。
+     */
     private fun createdUnitId(body: ResponseBody?): String? = try {
         body?.use { json.decodeFromString<MatchAndReceiveResultDto>(it.string()).receivingUnitDetailId?.takeIf(String::isNotBlank) }
-    } catch (e: CancellationException) {
-        throw e
     } catch (e: Exception) {
         Log.w(TAG, "matchAndReceive: cannot read unit id (${e.message})")
         null
@@ -259,9 +266,9 @@ open class ReceivingEntryRepository @Inject constructor(
 
     /**
      * 保存后自动生成标签号（设计 §6.5「保存后自动生成标签」）。不等结果、不提示员工：
-     * 断网 / 超时 / 5xx 隔 [labelRetryDelayMs] 重试一次，4xx 不重试；都失败只记日志，网页端可以再点「Generate Label」补。
+     * 断网 / 超时 / 5xx / 408 / 429 隔 [labelRetryDelayMs] 重试一次，其他 4xx 不重试；都失败只记日志，网页端可以再点「Generate Label」补。
      */
-    open fun generateLabelBestEffort(unitId: String) {
+    private fun generateLabelBestEffort(unitId: String) {
         labelScope.launch {
             repeat(LABEL_ATTEMPTS) { attempt ->
                 if (attempt > 0) delay(labelRetryDelayMs)
@@ -283,7 +290,7 @@ open class ReceivingEntryRepository @Inject constructor(
         resp.errorBody()?.close()
         when {
             resp.isSuccessful -> LabelResult.Done
-            resp.code() in 400..499 -> { Log.w(TAG, "generateLabel $unitId: HTTP ${resp.code()}"); LabelResult.GiveUp }
+            resp.code() in 400..499 && resp.code() !in LABEL_RETRYABLE_4XX -> { Log.w(TAG, "generateLabel $unitId: HTTP ${resp.code()}"); LabelResult.GiveUp }
             else -> { Log.w(TAG, "generateLabel $unitId: HTTP ${resp.code()}"); LabelResult.Retry }
         }
     } catch (e: CancellationException) {

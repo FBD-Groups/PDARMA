@@ -6,9 +6,14 @@ import com.pda.app.data.api.model.ReceivingUnitCreateRequest
 import com.pda.app.data.api.model.SaveResponse
 import com.pda.app.data.awaitResult
 import com.pda.app.data.repository.ReceivingEntryRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -28,7 +33,8 @@ class SaveGeneratesUnitLabelTest {
         repo = ReceivingEntryRepository(entryApiFor(server, readTimeoutSeconds = 5), entryTestJson)
         repo.labelRetryDelayMs = 50
     }
-    @After fun tearDown() { server.shutdown() }
+    // 后台生成标签的协程不能活到下一个测试：否则可能打到复用同一端口的新 MockWebServer 上，抢走它排好的响应。
+    @After fun tearDown() { repo.labelScope.cancel(); server.shutdown() }
 
     private fun req() = MatchAndReceiveRequest(
         ReceivingUnitCreateRequest(5, "Received", 1, "UPS", "Pecron", listOf("/api/receiving-photos/a.jpg"), serialNumber = "SN1")
@@ -47,6 +53,7 @@ class SaveGeneratesUnitLabelTest {
         assertEquals("/api/receiving-unit-details/$unitId/label", r.path)
     }
 
+    // awaitResult 拿到 Created 就取消了 flow：标签请求照样发出，说明它不依赖调用方的协程（存完马上退出页面也能发完）。
     @Test
     fun `a 201 with the unit id generates its label once`() = runTest {
         server.enqueue(created("""{"receivingUnitDetailId":"u-1","returnOrderId":null}"""))
@@ -60,13 +67,27 @@ class SaveGeneratesUnitLabelTest {
     @Test
     fun `save returns without waiting for the label`() = runTest {
         server.enqueue(created("""{"receivingUnitDetailId":"u-1"}"""))
-        server.enqueue(json(200, """{"labelSerialNumber":"X"}""").setHeadersDelay(3, TimeUnit.SECONDS))
-        val started = System.nanoTime()
-        assertEquals(SaveResponse.Created, save())
-        val elapsedMs = (System.nanoTime() - started) / 1_000_000
-        assertTrue("save waited $elapsedMs ms", elapsedMs < 2_000)
+        // 标签接口一直不回：保存也要马上返回（真实时间的超时，不用 runTest 的虚拟时间）。
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        val result = withContext(Dispatchers.Default) { withTimeout(3_000) { save() } }
+        assertEquals(SaveResponse.Created, result)
         next()
         assertLabelRequest("u-1")
+    }
+
+    @Test
+    fun `a timed out label request is retried once`() = runTest {
+        repo.labelScope.cancel()
+        repo = ReceivingEntryRepository(entryApiFor(server, readTimeoutSeconds = 1), entryTestJson)
+        repo.labelRetryDelayMs = 50
+        server.enqueue(created("""{"receivingUnitDetailId":"u-5"}"""))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        server.enqueue(json(200, """{"labelSerialNumber":"X"}"""))
+        assertEquals(SaveResponse.Created, save())
+        next()
+        assertLabelRequest("u-5")
+        assertLabelRequest("u-5")
+        assertNoMoreRequests()
     }
 
     @Test
@@ -102,12 +123,21 @@ class SaveGeneratesUnitLabelTest {
     }
 
     @Test
-    fun `a 4xx is not retried`() = runTest {
+    fun `a 4xx is not retried, except 408 and 429`() = runTest {
         server.enqueue(created("""{"receivingUnitDetailId":"u-4"}"""))
         server.enqueue(json(400, "\"Unit has no product\""))
         assertEquals(SaveResponse.Created, save())
         next()
         assertLabelRequest("u-4")
+        assertNoMoreRequests()
+
+        server.enqueue(created("""{"receivingUnitDetailId":"u-6"}"""))
+        server.enqueue(json(429, ""))
+        server.enqueue(json(200, """{"labelSerialNumber":"X"}"""))
+        assertEquals(SaveResponse.Created, save())
+        next()
+        assertLabelRequest("u-6")
+        assertLabelRequest("u-6")
         assertNoMoreRequests()
     }
 
