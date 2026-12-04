@@ -288,10 +288,12 @@ open class ReceivingEntryRepository @Inject constructor(
         val resp = api.generateLabel(unitId)
         resp.body()?.close()
         resp.errorBody()?.close()
+        val code = resp.code()
+        if (!resp.isSuccessful) Log.w(TAG, "generateLabel $unitId: HTTP $code")
         when {
             resp.isSuccessful -> LabelResult.Done
-            resp.code() in 400..499 && resp.code() !in LABEL_RETRYABLE_4XX -> { Log.w(TAG, "generateLabel $unitId: HTTP ${resp.code()}"); LabelResult.GiveUp }
-            else -> { Log.w(TAG, "generateLabel $unitId: HTTP ${resp.code()}"); LabelResult.Retry }
+            code in 400..499 && code !in LABEL_RETRYABLE_4XX -> LabelResult.GiveUp
+            else -> LabelResult.Retry
         }
     } catch (e: CancellationException) {
         throw e
