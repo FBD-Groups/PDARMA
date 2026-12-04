@@ -1,7 +1,15 @@
 package com.pda.app.receivingentry
 
 import com.pda.app.data.NetworkResult
+import com.pda.app.data.api.model.AccessoryRequirement
 import com.pda.app.data.api.model.BatchInfo
+import com.pda.app.data.api.model.ConditionOption
+import com.pda.app.data.api.model.ProductAnalysis
+import com.pda.app.data.api.model.ProductCandidate
+import com.pda.app.data.api.model.ReturnOrderCandidate
+import com.pda.app.data.api.model.ShippingAnalysis
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.flow
 import com.pda.app.data.api.model.CreateItemRequest
 import com.pda.app.data.api.model.CustomerRef
 import com.pda.app.data.api.model.MatchAndReceiveRequest
@@ -58,6 +66,12 @@ class FakeDockRepo : ReceivingRepository(throwingProxy(), entryTestJson) {
     override fun createItem(req: CreateItemRequest): Flow<NetworkResult<Int>> { createItemRequests += req; return result(createItemResults.removeFirst()) }
     override fun uploadPhoto(bytes: ByteArray, filename: String): Flow<NetworkResult<String>> { dockUploads++; return result(dockUploadResult) }
     override fun closeBatch(batchId: Int): Flow<NetworkResult<Unit>> { closed += batchId; return result(closeResults[batchId] ?: NetworkResult.Success(Unit)) }
+
+    var shippingResult: NetworkResult<ShippingAnalysis> = NetworkResult.Error("no ai")
+    val acknowledged = mutableListOf<String>()
+
+    override fun analyzeShipping(base64: String): Flow<NetworkResult<ShippingAnalysis>> = result(shippingResult)
+    override fun acknowledgeAlertBestEffort(id: String) { acknowledged += id }
 }
 
 /** 收货录入仓库的 fake：每个用到的方法一个可替换的结果 + 调用记录。 */
@@ -81,11 +95,48 @@ class FakeEntryRepo : ReceivingEntryRepository(throwingProxy(), entryTestJson) {
     override fun findPackages(warehouseId: Int, tracking: String): Flow<NetworkResult<List<PackageRow>>> { findCalls++; return result(packagesResult) }
     override fun getPackage(id: Int): Flow<NetworkResult<ReceivingItemDetailDto>> = result(packageDetails.removeFirst())
     override fun updatePackageCustomer(pkg: ReceivingItemDetailDto, customer: CustomerRef): Flow<NetworkResult<Unit>> { customerUpdates += customer; return result(updateResult) }
-    override fun uploadUnitPhoto(bytes: ByteArray, filename: String): Flow<NetworkResult<String>> { unitUploads++; return result(unitUploadResult) }
+    /** 不为 null 时，上传会挂起到它 complete。 */
+    var uploadGate: CompletableDeferred<Unit>? = null
+
+    override fun uploadUnitPhoto(bytes: ByteArray, filename: String): Flow<NetworkResult<String>> = flow {
+        unitUploads++
+        emit(NetworkResult.Loading)
+        uploadGate?.await()
+        emit(unitUploadResult)
+    }
     override fun attachPackagePhoto(id: Int, url: String): Flow<NetworkResult<Unit>> { attached += id to url; return result(attachResult) }
     override fun searchUnits(warehouseId: Int, tracking: String, serial: String?, page: Int): Flow<NetworkResult<UnitPage>> { unitQueries += serial to page; return result(unitPages(serial, page)) }
     override fun matchAlertFor(tracking: String, serial: String?, rma: String?): Flow<NetworkResult<ReceivingAlertInfo?>> { alertQueries += Triple(tracking, serial, rma); return result(alertFor(serial, rma)) }
     override fun matchAndReceive(req: MatchAndReceiveRequest): Flow<NetworkResult<SaveResponse>> { saveRequests += req; return result(NetworkResult.Success(saveResults.removeFirst())) }
+
+    var matchResult: NetworkResult<List<ProductCandidate>> = NetworkResult.Success(emptyList())
+    /** 每次 product-match 的 [customerId, upc, ean, sku]。 */
+    val matchQueries = mutableListOf<List<Any?>>()
+    var optionsResult: NetworkResult<List<ProductCandidate>> = NetworkResult.Success(emptyList())
+    var optionsCalls = 0
+    var accessoriesResult: NetworkResult<AccessoryRequirement> = NetworkResult.Success(AccessoryRequirement(false, emptyList()))
+    val accessoryQueries = mutableListOf<Long>()
+    var conditionsResult: NetworkResult<List<ConditionOption>> = NetworkResult.Success(emptyList())
+    val conditionQueries = mutableListOf<Long>()
+    var analyzeResult: NetworkResult<ProductAnalysis> = NetworkResult.Error("no ai")
+    var analyzeCalls = 0
+    var candidatesResult: NetworkResult<List<ReturnOrderCandidate>> = NetworkResult.Success(emptyList())
+    var candidatesCalls = 0
+
+    override fun matchProducts(customerId: Long, upc: String?, ean: String?, sku: String?): Flow<NetworkResult<List<ProductCandidate>>> {
+        matchQueries += listOf(customerId, upc, ean, sku); return result(matchResult)
+    }
+    override fun productOptions(customerId: Long): Flow<NetworkResult<List<ProductCandidate>>> { optionsCalls++; return result(optionsResult) }
+    override fun requiredAccessories(productId: Long, sku: String?): Flow<NetworkResult<AccessoryRequirement>> {
+        accessoryQueries += productId; return result(accessoriesResult)
+    }
+    override fun conditionOptions(customerId: Long): Flow<NetworkResult<List<ConditionOption>>> {
+        conditionQueries += customerId; return result(conditionsResult)
+    }
+    override fun analyzeProduct(base64: String): Flow<NetworkResult<ProductAnalysis>> { analyzeCalls++; return result(analyzeResult) }
+    override fun matchCandidates(tracking: String, warehouseId: Int): Flow<NetworkResult<List<ReturnOrderCandidate>>> {
+        candidatesCalls++; return result(candidatesResult)
+    }
 }
 
 fun unit(id: String, itemId: Int, sn: String? = null, minute: Int = 0) =
