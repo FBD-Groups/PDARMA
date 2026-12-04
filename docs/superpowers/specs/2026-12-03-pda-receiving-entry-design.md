@@ -168,7 +168,8 @@
 | 产品候选 | `GET /api/receiving-unit-details/product-options?customerId=` | |
 | 必确认配件 | `GET /api/receiving-unit-details/required-accessories?productId=&sku=` | |
 | 初检表单 | `GET /api/initial-inspection-options/receiving-form?customerId=` | 取 Condition 选项 |
-| **保存单件** | `POST /api/return-orders/match-and-receive` | `{ unit, returnOrderDetailId? }`，返回 201 |
+| **保存单件** | `POST /api/return-orders/match-and-receive` | `{ unit, returnOrderDetailId? }`，返回 201，body 里有 `receivingUnitDetailId` |
+| 生成标签号 | `POST /api/receiving-unit-details/{id}/label` | 保存成功后自动调，见 §6.5「保存后自动生成标签」。幂等：一件货永远是同一个号，返回 `{ labelSerialNumber }` |
 | 统计 | `GET /api/reports/daily-throughput` | 见 §7 |
 | 最近录入 | `GET /api/reports/daily-throughput/details` | `stage=Receiving&detailActor=…` |
 | ★ 客户列表 | `GET /api/customers` | 已有 `CustomerDirectory` 缓存 |
@@ -377,6 +378,14 @@ POST /api/return-orders/match-and-receive
 **按成功处理**时：「本次已收」加 1，补调收货提醒的 acknowledge（§6.7），**重新取一次 `match-candidates`** 刷新退货单行的状态（不在本地直接标成已用：超时的那次请求可能是去掉退货单后的重试，那一行其实没挂上）。重新取失败时，退回到本地把那一行标成已用，宁可下一件少挂一行，也不要拿它去撞 409。结果不确定期间不调 acknowledge。
 
 **已知风险**：等 3 秒不能完全防止同一 SN 存两次。后端没有 (包裹, SN) 唯一索引（`RmaDbContext.cs:669`），不带退货单的保存也不加锁。服务器慢到超过 30 秒读超时再加 3 秒时，原请求和重试可能都通过重复检查。很少见，本期接受，网页端可以作废多出的一件。
+
+**保存后自动生成标签**（2026-12-04 用户要求：保存时就生成 label，不用再到电脑上点「Generate Label」；PDA 上不打印、不显示）：
+- 后端 match-and-receive 只建单件，不分配标签号（`LabelSerialNumber` 为空），网页端要人点「Generate Label」才调 `POST /api/receiving-unit-details/{id}/label` 生成。
+- PDA 保存返回 201 时，从 body 读 `receivingUnitDetailId`，在后台调同一个接口生成标签号。放在仓库层（`ReceivingEntryRepository`）：凡是返回 201 的保存都会生成，包括去掉退货单的重试、不确定后的自动重试和员工点的「重新保存」。
+- 用仓库自己的后台 scope（和 `acknowledgeAlertBestEffort` 同理），不挂在 ViewModel 上：存完马上离开页面也能发完。不等结果，不拖慢跳到下一步。
+- 失败（断网、超时、5xx）隔 2 秒重试一次，还失败就算了，只记日志，不提示员工；4xx（如 400 没有产品、404）不重试。之后可以在网页端点「Generate Label」补，接口幂等，不会出现两个号。
+- 201 的 body 读不出 ID（为空、不是 JSON）时不生成，只记日志；保存照样算成功，不能因为读 body 失败把 201 当成不确定。
+- 拿不到单件 ID 的情况不生成，交给网页端补：结果不确定后员工点「已保存」，或者有 SN 时自动重试撞上「SN 重复」而判定已存上。
 
 **产品 / 外箱分类只在 PDA 本地**，用来计数和显示，后端只存 URL 列表，不存分类。
 
