@@ -93,9 +93,13 @@
 
 ### ③a 补选客户 / 产品
 - 页面顶部是「① 客户 / ② 产品」两个标签，下面是搜索框和列表，选中的一项打 ✓，底部按钮「确定」。
-- **客户标签始终可用**，包裹已经有客户时也能改。
+- **客户标签始终可以打开**，包裹已经有客户时也能改，但有限制（见下）。
 - 客户列表沿用 app 现有的客户缓存 `CustomerDirectory`（`GET /api/customers`）。选定的客户在保存时写回包裹，同一包裹后面的件就不用再选。
-- 包裹原来就有客户、员工改成别的客户时，列表上方提示「会改掉这个包裹的客户」。改客户后，产品、状况选项、配件都按新客户重新查。
+- **包裹上已经有不是本次收的单件时，不能在 PDA 上改客户**：
+  - 后端改包裹客户时，会把包裹上已有单件的追踪归属一起改掉；客户和所在箱子、托盘不一致的单件会被取出来，并取消上架（`ReceivingService.cs:1873-1899`）。已经存下的单件还挂着旧客户的产品。
+  - 这些影响要在网页端看清楚再改。PDA 上客户标签显示「这个包裹已经收了 N 件，改客户请到网页端」，列表置灰。
+  - 判断方法：打开客户标签时，用 `GET /api/receiving-unit-details/search?warehouseId=&trackingNumber=` 查单件，本地按 `receivingItemId` 过滤，再去掉本次保存成功的单件 ID，剩下的不为 0 就禁止。查询失败也按禁止处理。
+- 包裹上只有本次收的单件、或者一件都没有时，可以改。原来有客户的，列表上方提示「会改掉这个包裹的客户，本次已收的 N 件也会跟着改」。改客户后，产品、状况选项、配件都按新客户重新查。
 - 产品列表来自 `product-options?customerId=`，只列这个客户在产品资料里启用的产品。
 - 列表底部说明：找不到产品要先去网页端的产品资料新增，后端规定对不上产品资料就不收。
 
@@ -114,8 +118,8 @@
 |---|---|---|
 | ★ AI 识别面单 | `POST /api/analyze` | mode `shipping`，返回 tracking / carrier / 客户信息 |
 | AI 识别产品 | `POST /api/analyze` | mode `product`，返回 serial_number / upc_code / sku / condition |
-| ★ 传面单照片（新建包裹用） | `POST /api/dock-receiving-photos` | 返回的 url 放进建包裹请求的 `photoPaths: [url]`（列表） |
-| ★ 找 Open 包裹 | `GET /api/receiving-items/search?warehouseId=&trackingNumberExact=&status=O` | 精确运单号 + 只要 Open；返回 `ReceivingItemRow`（含 customerId / rmaNumber / status / receivedDate）。**不用** `open-items/by-tracking`，见 §6.1 |
+| ★ 传面单照片（新建包裹用） | `POST /api/dock-receiving-photos` | 返回的 url 放进建包裹请求的 `photoPaths: [url]`（列表）。**只有新建包裹能用这个地址**，见 §6.1 |
+| ★ 找包裹 | `GET /api/receiving-items/search?warehouseId=&trackingNumberExact=` | 精确运单号，**不传 status**，本地排除作废（V）；返回 `ReceivingItemRow`（含 customerId / rmaNumber / status / receivedDate）。**不用** `open-items/by-tracking`，见 §6.1 |
 | 读包裹全量字段 | `GET /api/receiving-items/{id}` | 改客户前用 |
 | ★ 建批次 | `POST /api/receiving-batches` | 包裹找不到时用 |
 | ★ 关批次 | `POST /api/receiving-batches/{id}/close` | 退出收货录入时关闭本次自动建的批次，见 §6.1 |
@@ -123,7 +127,7 @@
 | 包裹面单照片 | `POST /api/receiving-items/{id}/photos` | 面单照片挂到包裹上 |
 | 改包裹客户 | `PUT /api/receiving-items/{id}` | `ReceivingItemUpdateRequest`。**全量覆盖**：没带的字段会被清空，必须把读到的 Carrier / Tracking / RMA No. / 工单号 / 托盘号 / Condition / 重量原样带回，只改 `CustomerId` / `CustomerName` |
 | ★ 收货提醒 | `GET /api/receiving-alerts/match?trackingNumber=&serialNumber=&rmaNumber=`、acknowledge | 沿用 PDA 已有的 `ResponseBody` 解析写法；DTO 补 `serialNumber` / `rmaNumber`，规则见 §6.7 |
-| 包裹的单件 | `GET /api/receiving-unit-details/search?warehouseId=&trackingNumber=` | 只在保存结果不确定时用，本地按 `receivingItemId` 过滤，见 §6.5 |
+| 包裹的单件 | `GET /api/receiving-unit-details/search?warehouseId=&trackingNumber=` | `trackingNumber` 是包含匹配，本地按 `receivingItemId` 过滤。用在两处：③a 改客户前查包裹上有没有别人收的单件（§4）；保存结果不确定时核对（可加 `serialNumber=`，§6.5） |
 | 退货单候选 | `GET /api/return-orders/match-candidates?tracking=&warehouseId=` | |
 | 上传单件照片 | `POST /api/receiving-photos` | multipart，字段名 `files`，返回 `{ urls }` |
 | 产品匹配 | `GET /api/receiving-unit-details/product-match?customerId=&upc=&ean=&sku=` | |
@@ -143,10 +147,12 @@
    - Tracking 用 `sanitizeTracking` / `shortenFedExTracking` 清洗；
    - 承运商用 `normalizeCarrier`；
    - 客户用 `resolveCustomerFromAnalyze` / `matchCustomerByCodeOrAlias`。**只有拿到非空 `customerId` 才算识别到客户**；只有代码、没有对上客户的，当作没识别到。
-2. 用 `GET /api/receiving-items/search?warehouseId=当前仓库&trackingNumberExact=运单号&status=O` 找包裹。
-   - **不用** `open-items/by-tracking`：它不看状态，而且只取最新一条（`ReceivingService.cs:872`）。同一运单如果有一个较早的 Open 包裹和一个较新的作废包裹，它只会返回作废的那个，较早的 Open 包裹就漏了。
-   - **有结果**：取 `receivedDate` 最新的那个 Open 包裹，用它的 `receivingItemId`、客户和 RMA No.。
-   - **确认没有结果**（请求成功、列表为空）：自动「建批次 + 建包裹」，参照网页抽屉的 `handleCreateNewPackage`。
+2. 用 `GET /api/receiving-items/search?warehouseId=当前仓库&trackingNumberExact=运单号` 找包裹，**不传 `status`**，返回后本地排除作废的（`status == "V"`）。
+   - 包裹状态只有三种：O（Open）、C（Closed）、V（作废）（`ReceivingStatuses.cs:14-16`）。
+   - **C 状态的包裹也要找到**：码头派发批次时，会把批次里 Open 的包裹都改成 C（`ReceivingService.cs:398-403`）。码头收完、派发之后才轮到单件收货是正常流程；后端收单件只拦作废的包裹（`:1259`），C 状态照样能收。如果只查 O，派发过的包裹全都查不到，PDA 会重复建一个没有 RMA、没有客户的包裹。
+   - **不用** `open-items/by-tracking`：它不看状态（这一点是对的），但只取最新一条（`ReceivingService.cs:872`）。同一运单如果有一个较早的有效包裹和一个较新的作废包裹，它只会返回作废的那个，较早的有效包裹就漏了。
+   - **有结果**：在排除作废后的列表里取 `receivedDate` 最新的一个（O 或 C 都行），用它的 `receivingItemId`、客户和 RMA No.。
+   - **确认没有结果**（请求成功、排除作废后列表为空）：自动「建批次 + 建包裹」，参照网页抽屉的 `handleCreateNewPackage`。
    - **请求失败或超时**：**不自动新建**，避免重复建包裹。② 的包裹状态显示「查询失败」和「重试」按钮；保存时如果仍然没有包裹，提示先重试。
    - 自动新建的规则：
      - 承运商猜不出就填 `Other`。
@@ -154,10 +160,16 @@
      - 来源：面单条码读出 Tracking 的填 `Barcode`，AI 识别出的填 `AI`，手动输入的填 `Manual`，和码头收货一致。
      - 批次：同一次进入收货录入只建一个批次，后面新建的包裹都挂在它下面，避免每个包裹一个批次、留下一堆打开的批次。网页版是每个包裹一个批次。批次的保存、复用和关闭见第 6 点。
      - 网页版这里要人确认，PDA 按「不打断」原则直接建。
-   - **建包裹失败或超时后重试**：后端建包裹没有防重复，超时的请求可能其实已经建好了。所以重试前**先重新查一次 Open 包裹**（同上面的 search），查到就用它，查不到才再建。
-3. 已有包裹的面单照片：先传 `/api/receiving-photos`，再 `POST /api/receiving-items/{id}/photos`（`{ urls }`）挂上。这个接口要求包裹是 Open。手动输入 Tracking 时没有面单照片，跳过。
-   - **同一个包裹本次只挂一次**：本地记下已经挂过面单照片的包裹 ID。同一次收货录入里再扫到这个包裹，不再挂。
-   - 包裹照片最多 10 张，码头收货拍的照片也算在内。挂照片返回 400（照片已满）时直接跳过，不提示：面单照片不是必需的。
+   - **建包裹失败或超时后重试**：后端建包裹没有防重复，超时的请求可能其实已经建好了。所以重试前**先重新查一次包裹**（同上面的 search），查到就用它，查不到才再建。
+3. **面单照片传哪个地址，要等查到包裹以后再定**。两个接口只认各自上传接口返回的地址，传错都返回 400 `{ error }`：
+   - 建包裹只认 `/api/dock-receiving-photos` 的地址（`ReceivingEndpoints.cs:69-71`）；
+   - 挂到已有包裹只认 `/api/receiving-photos` 的地址（`ReceivingEndpoints.cs:192-194`）。
+   - 码头收货是拍完马上传到 dock 地址（`DockReceivingViewModel.kt:129-133`）。**不能照搬这段**：拍完先把照片留在本地，查包裹有了结果再按下面两种情况上传。
+   - 新建包裹：传 dock 地址，放进建包裹请求（见上）。
+   - 已有包裹：先传 `/api/receiving-photos`，再 `POST /api/receiving-items/{id}/photos`（`{ urls }`）挂上。手动输入 Tracking 时没有面单照片，跳过。
+     - **同一个包裹本次只挂一次**：本地记下已经挂过面单照片的包裹 ID。同一次收货录入里再扫到这个包裹，不再挂。
+     - 这个接口只允许 Open 的包裹，C 状态返回 409（`ReceivingService.cs:1773-1774`）。查到的包裹是 C 时直接不挂。
+     - 包裹照片最多 10 张，码头收货拍的照片也算在内。**只有「照片已满」的 400 才跳过、不提示**（纯字符串，开头是 `A receiving item can have at most`，`ReceivingService.cs:1785`），面单照片不是必需的。其他 400（比如地址不对）记日志，并在 ② 的包裹状态里显示「面单照片没挂上」，不挡收货。
 4. 客户来源按优先级：AI 从面单识别出的客户（非空 id）→ 退货单候选上一致的客户（和网页 `agreedCandidateCustomer` 一样）→ 操作员在 ③a 补选。
    - 包裹在数据库里已经有客户时，直接用包裹的客户，AI 和退货单的结果只在包裹没有客户时才用。
    - 什么时候写回包裹，见 §6.5 保存顺序。
@@ -174,6 +186,7 @@
      - 成功、返回 409（已经不是 Open）或 404（批次不存在）：从列表里删掉；
      - 其他失败（网络等）：保留，不挡退出。
    - **补关**：**登录成功后**，以及进入收货录入时，在后台把列表里的批次逐个关一次，规则同上。这样关批失败或 app 被杀掉，下次也能收尾。
+     - 补关开始时**先取一份列表快照**，只关快照里的批次，并且**排除本次正在用的批次 ID**。否则补关还在跑的时候本次刚建了批次并加进列表，会被一起关掉，后面建包裹 409、多建一个批次。
      - 不在 app 启动时补关：登录状态只在内存里，没有自动登录（`SessionManager.kt:16`），启动时还没有 token。
    - **建批次超时**：可能其实已经建好，但拿不到 ID，没法记进列表，会留下一个空的 Open 批次。现有接口查不到「我刚建的批次」，本期接受，网页端可以手动关。
    - 这和 PDA 码头收货「退出就关批」的做法一致。后端派发要求批次先关闭（`ReceivingService.cs:392`），不关就派发不了。
@@ -182,11 +195,19 @@
 SN / UPC / SKU 的来源（每拍一张产品类照片就在后台跑一次，结果合并，先到的不被后到的空值覆盖）：
 1. **ML Kit 条码**：现有 `MlKitBarcodeDecoder` 只有 `decodeTracking()`，只返回一个像运单号的值，不够用。要新增一个方法，返回照片里**所有条码及其格式**。分类规则：
    - UPC-A（12 位）→ `upc`；EAN-13 → `ean`。后端会把 12 位和 13 位互相补全（`ReceivingProductMatcher.cs:44-45`），放哪个字段都能对上。
-   - UPC-E（8 位）→ **在手机上按标准规则展开成 12 位 UPC-A** 再放进 `upc`。后端只补全 12 / 13 位，原样发 8 位永远对不上产品资料里的 12 位 UPC。
+   - UPC-E → **在手机上按标准规则展开成 12 位 UPC-A** 再放进 `upc`。后端只补全 12 / 13 位，原样发 UPC-E 永远对不上产品资料里的 12 位 UPC。ML Kit 返回的 UPC-E 位数没有核实，展开函数要兼容 6 位（只有中间 6 位）、7 位（带数制位或校验位）、8 位（数制位 + 6 位 + 校验位）三种；展开后重算校验位，和原来带的校验位不一致就丢弃。
    - EAN-8 → 原样放进 `ean`，只能精确匹配（产品资料里录的也是这 8 位才对得上）。
-   - 其他格式（Code128 / Code39 等）→ 当作 SN 候选，取最长的一个。
-2. **`POST /api/analyze`（mode `product`）**：后端已支持，返回 `serial_number`、`upc_code`、`sku`、`condition` 等，网页抽屉也在用。条码没读到的字段用它补。SKU 只能从这里来。
-3. 外箱类照片不做产品识别。
+   - **SN 候选**：只看一维码（Code128 / Code39 / Code93 / ITF / Codabar），**不看**二维码（QR / DataMatrix / PDF417 / Aztec），产品上的二维码多半是网址或 GS1 串。再排除：
+     - 和本件 UPC / EAN、包裹 Tracking 相同的值；
+     - 像网址的（含 `://` 或以 `www.` 开头）、GS1 串（以 `]C1` 开头，或含 GS 分隔符 `\u001D`）；
+     - 少于 6 位的。
+2. **`POST /api/analyze`（mode `product`）**：后端已支持，返回 `serial_number`、`upc_code`、`sku`、`condition` 等，网页抽屉也在用。SKU 只能从这里来。
+3. **SN 以 AI 的 `serial_number` 为准，条码用来确认或纠正**：
+   - AI 给了 SN：条码候选里有和它只差大小写、空格、易混字符（`O/0`、`I/1`）的，用条码的值（条码不会读错字）；没有就用 AI 的值。
+   - AI 没给 SN（或 AI 请求失败）：条码候选只剩一个时用它；剩多个时不猜，SN 留空。
+   - 理由：产品标签上常同时印着 P/N、型号等一维码，「取最长」很容易把它们当成 SN。SN 错了，退货单上带 SN 的行对不上，单件就悄悄没挂上退货单；SN 重复检查和提醒精确查询也都按错的值来。
+   - UPC / EAN 仍以条码为准，条码没读到才用 AI 的 `upc_code`。
+4. 外箱类照片不做产品识别。
 
 匹配：
 - 有客户、又有 UPC / EAN / SKU 时，调用 `product-match`，返回 `{ matchedBy, products: [{ productId, sku, productName, upc, ean, models }] }`：
@@ -260,21 +281,32 @@ POST /api/return-orders/match-and-receive
 1. 照片拍完就在后台上传，保存时等所有上传完成。
 2. **把客户写回包裹**（后端保存单件时只看数据库里包裹的客户，`TryAddUnitAsync` 不接收请求里的客户）。先 `GET /api/receiving-items/{id}` 读包裹，然后：
    - **数据库里包裹没有客户、PDA 有客户**（不管来自 AI、退货单还是 ③a）：带着全部原字段 `PUT /api/receiving-items/{id}`，只替换客户。不能只发客户字段，否则其他字段会被清空。
-   - **数据库里包裹已经有客户**，而员工没有在 ③a 主动改客户：**不写**，改用数据库里的客户。如果和 PDA 手上的不一样（比如另一台手机刚写过），按数据库的客户重新查产品、状况选项、配件，停在 ③，提示「包裹客户已是 X，请核对产品后再保存」。这样两台手机同时写客户时，不会后写的覆盖先写的。
-   - **员工在 ③a 主动改了客户**：照样 GET 后带全部原字段 PUT，覆盖原来的客户。这是员工明确要改，同时有人改同一包裹的情况本期接受。
+   - **数据库里包裹已经有客户**，而员工没有在 ③a 主动改客户：**不写**，改用数据库里的客户。如果和 PDA 手上的不一样（比如另一台手机刚写过），按数据库的客户重新查产品、状况选项、配件，停在 ③，提示「包裹客户已是 X，请核对产品后再保存」。
+   - **员工在 ③a 主动改了客户**（只有 §4 ③a 允许改的情况才会走到这里）：照样 GET 后带全部原字段 PUT，覆盖原来的客户。
    - 数据库里的客户已经和 PDA 的一样（比如新建包裹时就带上了）：不用写。
-3. 调用 `match-and-receive`。
+   - **PUT 之后再 GET 一次**：后端 PUT 没有并发控制（`ReceivingService.cs:1847-1866` 直接覆盖，没有版本号），先读后写只能缩小、不能消除两台手机互相覆盖的窗口。两台手机都读到「没客户」，会都写，后写的赢。所以写完再读一次：
+     - 客户和自己写的一样：继续。
+     - 不一样（被别人在这之后改了）：改用读到的客户，按它重新查产品、状况选项、配件，停在 ③ 提示「包裹客户已是 X，请核对产品后再保存」。
+   - **已知风险**：全量 PUT 会把读到的 RMA No. / 工单号 / 托盘号等原样写回。如果有人恰好在 GET 和 PUT 之间（通常不到一秒）在网页上改了这些字段，会被冲掉。现有接口没有只改客户的办法，本期接受。
+3. 用第 2 步读到的包裹 Tracking 和 RMA No. 做收货提醒检查（§6.7 规则 2）。
+4. 调用 `match-and-receive`。
 
 **保存结果不确定时（超时、断网）不能直接重试**：后端单件保存没有防重复，超时的请求可能其实已经存上了。
-- **有 SN**：可以直接重试。如果返回 409「SN … 已在本包裹录入」，说明上一次其实成功了，**按成功处理**（「本次已收」加 1，退货单那一行本地标成已用），不显示错误。
-- **没有 SN**：不自动重试。弹窗「网络超时，不确定这件是否已保存」，下面列出这个包裹最新 3 条单件（`GET /api/receiving-unit-details/search?warehouseId=&trackingNumber=`，本地按 `receivingItemId` 过滤，显示时间和 SKU），两个按钮「已保存，下一件」「重新保存」，由员工判断。
-- 收货提醒：结果不确定时不调 acknowledge；按成功处理时再补调（§6.7）。
+- **有 SN**：自动重试一次。
+  - 返回 201：成功。
+  - 返回 409「SN … 已在本包裹录入」：**不能直接当成功**。这个 SN 也可能早就被网页端或别的手机收过，这次其实是真重复。所以弹核对窗口：用 `GET /api/receiving-unit-details/search?warehouseId=&trackingNumber=&serialNumber=` 查出这个 SN 在本包裹（本地按 `receivingItemId` 过滤）的那条单件，显示录入时间和 SKU，问「这个 SN 已经在本包裹里（HH:mm 录入），是刚才超时那次存上的吗？」。
+    - 「是，下一件」：按成功处理。
+    - 「不是」：显示 SN 重复错误，停在 ③。
+    - 单件行只有 `createdAt`、没有录入人（`ReceivingService.cs:133-152`），PDA 判断不了是谁存的，所以交给员工看时间判断。
+- **没有 SN**：不自动重试。弹窗「网络超时，不确定这件是否已保存」，下面列出这个包裹最新 3 条单件（同一个 search 接口，不带 `serialNumber`，本地按 `receivingItemId` 过滤，显示时间和 SKU），两个按钮「已保存，下一件」「重新保存」，由员工判断。
+- **按成功处理**时：「本次已收」加 1，退货单那一行本地标成已用，补调收货提醒的 acknowledge（§6.7）。结果不确定期间不调 acknowledge。
 
 **产品 / 外箱分类只在 PDA 本地**，用来计数和显示，后端只存 URL 列表，不存分类。
 
 ### 6.6 错误处理（中文提示）
 
 **错误体有两种格式**：大部分接口直接返回一个 JSON 字符串，比如产品匹配、SN 重复、包裹作废、退货单匹配校验；只有照片 URL 校验返回 `{ "error": "…" }`。两种都要解析。
+- 现有 `ReceivingRepository.errorFrom`（`ReceivingRepository.kt:307-310`）只解析 `{ error }`，纯字符串的错误体会被丢掉、只剩「xxx (409)」。新仓库要用一个两种都能解析的公共函数，现有码头收货也一起换上。
 
 产品匹配的错误文本是**英文常量**（`ReceivingProductMatcher` 里的 `NoCodeError` / `NoCustomerError` / `NotFoundError` / `AmbiguousError` / `NotMatchedError`）。要按这些固定字符串判断该打开哪个补选，显示对应的中文，不能只看 HTTP 状态码。
 
@@ -292,8 +324,9 @@ POST /api/return-orders/match-and-receive
 | `AmbiguousError` | 「对上多个产品，请选一个」，打开产品补选 |
 | `NoCodeError` | 「没识别到 UPC / SKU，请从列表选产品」，打开产品补选 |
 | 400 配件未确认 | 滚动到配件区，并标红 |
-| 包裹已作废（409 `This receiving item has been voided`）或包裹不存在（400 `Receiving item not found`） | 按 §6.1 重新查 Open 包裹，没有就新建，然后停在 ③，提示「这个包裹已作废，已换到新包裹，请重新保存」 |
+| 包裹已作废（409 `This receiving item has been voided`）或包裹不存在（400 `Receiving item not found`） | 按 §6.1 重新查包裹（排除作废），没有就新建，然后停在 ③，提示「这个包裹已作废，已换到新包裹，请重新保存」 |
 | 其他 400 / 409 | 原样显示后端文字，停在 ③ |
+| 500 | 「保存失败（服务器错误），请重试；一直失败请到网页端录入」，停在 ③。后端整个保存在一个事务里（`ReturnOrderService.cs:993-1000`），500 时什么都没存上，可以放心重试。带退货单时，写库失败会被后端报成 409「该收货件刚被他人匹配」（`ReturnOrderService.cs:1014-1017`），去掉退货单重试后才露出 500 |
 | 超时、断网（结果不确定） | 按 §6.5「保存结果不确定」处理 |
 | 401 | 沿用 `SessionManager.expire()`，跳回登录页 |
 | 后台查询失败 | 只在 ② 的状态里显示「未找到 / 失败」，保存时再拦 |
@@ -315,15 +348,19 @@ POST /api/return-orders/match-and-receive
 
 PDA 的 `ReceivingAlertDto` 现在没有解析 `serialNumber` / `rmaNumber`，要补上（后端 `ReceivingAlertDto` 有这两个字段，`ReceivingService.cs:79`），用来判断宽查询的结果属不属于本件。
 
+现有 `ReceivingRepository.matchAlert`（`ReceivingRepository.kt:248`）只收 Tracking 一个参数，而且把查询失败也变成「没有提醒」。收货录入要新写一个查询方法：带 SN / RMA 参数，并且**区分「没有提醒」和「查询失败」**（规则 5 要用）。码头收货继续用原来的方法。
+
 规则：
 1. **横幅只是预览**：拿到 Tracking 后在后台用 `match?trackingNumber=` 查一次，命中就在 ② 的状态区和 ③ 顶部显示横幅和处置说明。**横幅上没有「知道了」，不调 acknowledge**：这时还不知道本件 SN，查到的可能是别的件的提醒。
-2. **保存前确认**：点保存时并行查两次，先等两次都结束，期间保存按钮显示「检查收货提醒…」，不能重复点。
+2. **保存前确认**：在 §6.5 第 2 步读完包裹之后，并行查两次，先等两次都结束，期间保存按钮显示「检查收货提醒…」，不能重复点。
+   - **Tracking 和 RMA No. 用刚读到的包裹数据库里的值**，不用 ① 时记下的值：后端关提醒用的是数据库里包裹的 Tracking 和 RMA No.（`ReceivingService.cs:1331`），中途有人在网页上改过就会不一样。
    - **精确查询**（决定要不要 acknowledge）：`trackingNumber` + 本件 SN（没有就传占位值）+ 包裹 RMA No.（没有就传占位值）。结果 C 就是后端这次保存会关掉的那条。
    - **宽查询**（只为多提醒一句）：`trackingNumber` + 有值的 SN / RMA，不传占位值。结果记为 W。
    - C 和 W 都没有：直接保存。
    - 有任何一条：弹窗显示处置说明，只有「知道了」一个按钮，关掉弹窗不保存。
      - C 显示在前，点「知道了」后把 C 的 ID **记在本地**，保存成功后要 acknowledge。
      - W 和 C 不是同一条时（W 绑定了别的 SN / RMA，本件不会关它），也一起显示，标注「这条提醒针对 SN xxx / RMA xxx，本次保存不会关闭它」。**W 不记、不 acknowledge**，留给真正那一件到货时再弹。
+   - **同一个包裹已经确认过的提醒不再弹**：员工点过「知道了」的提醒 ID（C 和 W 都算）记在本地，按包裹保存，换包裹清空。确认后如果保存因为别的原因失败（产品、配件等），重试时查到的 C / W 已经在记录里，就不再弹窗，直接保存；C 照样要在保存成功后 acknowledge。
 3. **保存成功后再确认**：保存返回 201（或按 §6.5 判定为成功）后，再按本地记下的 C 的 ID 调 acknowledge（尽力而为，失败不影响结果）。正常情况下后端保存时关掉的就是 C，acknowledge 只是幂等补一下。
 4. **多条同时命中的边界**：接口一次只返回一条。符合本件条件的提醒有多条时，后端只关最新的 C，其他的仍是 Active，会在同一运单的下一件保存前弹出。这是现有接口下的已知限制，本期接受。
 5. **查询失败**：当作没有提醒，照常保存，和码头收货一致，网络问题不挡收货。精确查询失败、宽查询成功时，W 只显示、不记。
@@ -368,7 +405,7 @@ PDA 的 `ReceivingAlertDto` 现在没有解析 `serialNumber` / `rmaNumber`，�
 ## 9. 代码结构（遵循 CLAUDE.md）
 
 ```
-data/api/ReceivingApiService.kt        // 补充：items/search（status=O）、GET/PUT items/{id}、receiving-photos、items/{id}/photos、
+data/api/ReceivingApiService.kt        // 补充：items/search（不传 status）、GET/PUT items/{id}、receiving-photos、items/{id}/photos、
                                        //       unit-details/search、product-*、required-accessories、batches/{id}/close
                                        //       不接 open-items/by-tracking（§6.1）
 data/api/ReturnOrderApiService.kt      // 新增：match-candidates、match-and-receive
@@ -394,14 +431,16 @@ ui/mystats/          MyStatsScreen + MyStatsViewModel + MyStatsUiState
 - 单元测试：
   - 统计换算：件/小时、涉及客户数、7 天分段合并、按客户前 3 + 其他；
   - 退货单自动匹配规则：用网页 `findAutoMatchDetail` 的同一组用例（SN 优先、SKU 精确、UNKNOWN 通配、本件无 SKU 不抢占位行），以及保存后本地标记已用；
-  - 条码分类：UPC-A / EAN-13 / EAN-8 / UPC-E 和 SN 的区分；UPC-E 展开成 UPC-A（用标准样例）；
-  - 错误体解析：纯字符串和 `{ error }` 两种，产品匹配英文常量、包裹作废 / 不存在的固定开头到中文提示和处理的映射；
-  - 客户来源优先级；客户写回决策：数据库无客户就写、已有客户且没主动改就改用数据库的、主动改就覆盖；
+  - 条码分类：UPC-A / EAN-13 / EAN-8 / UPC-E 和 SN 的区分；UPC-E 6 / 7 / 8 位都能展开成 UPC-A（用标准样例），校验位不符时丢弃；
+  - SN 选择：二维码、网址、GS1 串、和 UPC / Tracking 相同的值被排除；AI 给了 SN 时被条码纠正；AI 没给且条码剩多个时留空；
+  - 包裹查找：排除作废、O 和 C 都能选中、取最新；面单照片按新建 / 已有包裹选上传地址，C 状态不挂，只吞「照片已满」的 400；
+  - 错误体解析：纯字符串和 `{ error }` 两种（码头收货换用同一个函数后原有测试仍通过），500 的提示，产品匹配英文常量、包裹作废 / 不存在的固定开头到中文提示和处理的映射；
+  - 客户来源优先级；客户写回决策：数据库无客户就写、已有客户且没主动改就改用数据库的、主动改就覆盖；PUT 后再读发现不一致时改用读到的客户；包裹上有别人收的单件时禁止改客户；
   - 产品确定后发产品资料的 SKU（自动命中和手选都是）；手选产品后的条码保留 / 清除规则；SN 和 UPC / EAN 都没有时不能保存；
   - 带退货单的保存遇到 400 / 409 去掉退货单重试一次，重试仍失败按单件错误处理；
-  - 保存结果不确定：有 SN 重试遇到 SN 重复按成功处理，没有 SN 不自动重试；
-  - 待关批次列表的记录、删除（成功 / 409 / 404）、登录后补关；
-  - 收货提醒：精确查询带占位值的参数组装；C / W 相同和不同时的弹窗与记录；保存成功后才 acknowledge C、从不 acknowledge W；
+  - 保存结果不确定：有 SN 重试遇到 SN 重复弹核对窗口，没有 SN 不自动重试；
+  - 待关批次列表的记录、删除（成功 / 409 / 404）、登录后补关；补关用快照并排除当前批次；
+  - 收货提醒：精确查询用包裹数据库里的 Tracking / RMA、带占位值的参数组装；C / W 相同和不同时的弹窗与记录；同一包裹确认过的不再弹；保存成功后才 acknowledge C、从不 acknowledge W；查询失败和没有提醒分得开；
   - 面单照片同一包裹本次只挂一次；
   - 状况：提交 `name`，超过 32 字符的选项被过滤；
   - 权限：`roles` 含 `Admin` 时视为全部页面；
@@ -426,6 +465,12 @@ ui/mystats/          MyStatsScreen + MyStatsViewModel + MyStatsUiState
   - 管理员账号（`allowedPages` 为空）能看到两个入口；
   - 关批时断网后退出登录，重新登录后批次被补关；
   - 同一运单有较早的 Open 包裹和较新的作废包裹：应找到 Open 包裹，不新建；
+  - 码头收完并**派发**的包裹（状态 C）：应找到它，不新建；单件挂在原包裹上；面单照片不挂（接口只收 Open），不报错；
+  - 已有包裹的面单照片：传到 `receiving-photos` 地址并挂上；新建包裹的面单照片：传到 `dock-receiving-photos` 地址；
+  - 产品标签上同时有 SN 条码、P/N 条码和二维码：SN 取 AI 识别的值，被条码纠正大小写或易混字符，不会取成 P/N 或网址；
+  - 包裹上已有码头或别人收的单件：③a 客户标签置灰，提示去网页端改；
+  - 保存时断网（有 SN），重试报 SN 重复：弹核对窗口，选「是」按成功处理，选「不是」显示重复错误；
+  - 确认提醒后保存因配件没确认失败，补选后再保存：不再弹提醒，保存成功后提醒变成 Received；
   - 查包裹请求失败：不自动新建，显示重试；
   - 退出收货录入后本次建的批次已关闭；关批时断网，下次进入后补关成功；
   - 条码命中产品 A、手选产品 B：保存成功，单件上没有那个 UPC，退货单按 B 的 SKU 匹配；
@@ -440,7 +485,7 @@ ui/mystats/          MyStatsScreen + MyStatsViewModel + MyStatsUiState
 
 ## 11. 待确认（不阻塞开始实现）
 
-1. 包裹找不到（或已作废 / 已派发）时自动建包裹，不让人确认（网页版要人确认）；同一次进入收货录入共用一个新批次（网页版是每个包裹一个批次）。
+1. 包裹找不到（或只有作废的）时自动建包裹，不让人确认（网页版要人确认）；同一次进入收货录入共用一个新批次（网页版是每个包裹一个批次）。
 2. 本月档的件/小时：分段请求，还是不显示。
 3. 本月柱状图：按天，还是 PDA 自己按周合并。
 4. 收货员账号是否统一开 `reports` 权限。
