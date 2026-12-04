@@ -1,0 +1,150 @@
+package com.pda.app.ui.receivingentry
+
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.pda.app.ui.i18n.LocalAppStrings
+import kotlinx.coroutines.launch
+
+/**
+ * 收货录入的外壳：一个 ViewModel（外层路由 `receiving-entry/{warehouseId}` 作用域），
+ * 里面嵌套 NavHost 放四个页面；事件、提示、弹窗都在这一层处理，换页不丢。
+ */
+@Composable
+fun ReceivingEntryFlow(onExit: () -> Unit, viewModel: ReceivingEntryViewModel = hiltViewModel()) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val customers by viewModel.customers.collectAsStateWithLifecycle()
+    val nav = rememberNavController()
+    val snackbar = remember { SnackbarHostState() }
+    val strings by rememberUpdatedState(LocalAppStrings.current)
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { e ->
+            when (e) {
+                EntryEvent.GoProduct -> nav.popBackStack("product", inclusive = false)
+                EntryEvent.GoLabel -> nav.popBackStack("label", inclusive = false)
+                is EntryEvent.OpenPick -> nav.navigate("pick/${e.tab.name}") { launchSingleTop = true }
+                is EntryEvent.Message -> scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    snackbar.showSnackbar(e.message.text(strings))
+                }
+            }
+        }
+    }
+
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+        NavHost(navController = nav, startDestination = "label", modifier = Modifier.padding(padding)) {
+            composable("label") {
+                LabelCaptureScreen(
+                    onBack = onExit,
+                    onCaptured = { file ->
+                        viewModel.onLabelCaptured(file)
+                        nav.navigate("product") { launchSingleTop = true }
+                    },
+                    onManual = { tracking ->
+                        viewModel.startManual(tracking)
+                        nav.navigate("product") { launchSingleTop = true }
+                    }
+                )
+            }
+            composable("product") {
+                ProductCaptureScreen(
+                    state = state,
+                    onDiscard = {
+                        viewModel.discardUnit()
+                        nav.popBackStack("label", inclusive = false)
+                    },
+                    onPhoto = viewModel::onPhotoCaptured,
+                    onCategory = viewModel::setCategory,
+                    onDeletePhoto = viewModel::deletePhoto,
+                    onRetryUpload = viewModel::retryUpload,
+                    onRetakeLabel = { nav.popBackStack("label", inclusive = false) },
+                    onRetryPackage = viewModel::retryPackage,
+                    onConfirm = { nav.navigate("confirm") { launchSingleTop = true } }
+                )
+            }
+            composable("confirm") {
+                ConfirmScreen(
+                    state = state,
+                    onBack = { nav.popBackStack() },
+                    onRetake = { nav.popBackStack("product", inclusive = false) },
+                    onPick = { tab ->
+                        viewModel.openPick(tab)
+                        nav.navigate("pick/${tab.name}") { launchSingleTop = true }
+                    },
+                    onCondition = viewModel::selectCondition,
+                    onAccessory = viewModel::answerAccessory,
+                    onRetryUpload = viewModel::retryUpload,
+                    onSave = viewModel::save
+                )
+            }
+            composable(
+                route = "pick/{tab}",
+                arguments = listOf(navArgument("tab") { type = NavType.StringType })
+            ) { entry ->
+                val tab = entry.arguments?.getString("tab")?.let { runCatching { PickTab.valueOf(it) }.getOrNull() } ?: PickTab.Customer
+                PickScreen(
+                    state = state,
+                    customers = customers,
+                    initialTab = tab,
+                    onBack = { nav.popBackStack() },
+                    onTab = viewModel::onPickTab,
+                    onPickCustomer = viewModel::pickCustomer,
+                    onPickProduct = viewModel::pickProduct
+                )
+            }
+        }
+    }
+
+    EntryDialogs(state, viewModel)
+}
+
+@Composable
+private fun EntryDialogs(state: ReceivingEntryUiState, vm: ReceivingEntryViewModel) {
+    val s = LocalAppStrings.current
+    when (val d = state.dialog) {
+        null -> Unit
+        is EntryDialog.Alerts -> AlertsDialog(d.prompts, onAck = vm::acknowledgeAlerts, onDismiss = vm::dismissAlerts)
+        is EntryDialog.SerialFound -> AlertDialog(
+            onDismissRequest = {},
+            title = { Text(s.rcv_uncertainTitle) },
+            text = { Text(s.rcv_serialAlreadyThere(d.unit.createdAt.hhmm())) },
+            confirmButton = { Button(onClick = { vm.answerSerialFound(true) }) { Text(s.rcv_yesNext) } },
+            dismissButton = { TextButton(onClick = { vm.answerSerialFound(false) }) { Text(s.rcv_no) } }
+        )
+        EntryDialog.SerialQueryFailed -> AlertDialog(
+            onDismissRequest = {},
+            title = { Text(s.rcv_uncertainTitle) },
+            text = { Text(s.rcv_unitsQueryFailed) },
+            confirmButton = { Button(onClick = vm::retrySerialCheck) { Text(s.common_retry) } }
+        )
+        is EntryDialog.NoSerial -> NoSerialDialog(
+            dialog = d,
+            busy = state.savePhase == SavePhase.Saving,
+            onSavedNext = vm::confirmUncertainSaved,
+            onResave = { vm.resaveUncertain(null) },
+            onRefresh = vm::refreshUncertain,
+            onWithoutReturnOrder = { vm.resaveUncertain(false) }
+        )
+    }
+}

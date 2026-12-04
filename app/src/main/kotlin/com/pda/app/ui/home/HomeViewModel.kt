@@ -7,6 +7,7 @@ import com.pda.app.data.NetworkResult
 import com.pda.app.data.api.model.WarehouseDto
 import com.pda.app.data.prefs.UserPreferences
 import com.pda.app.data.repository.WarehouseRepository
+import com.pda.app.data.session.PagePermissions
 import com.pda.app.data.session.SessionManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +31,10 @@ class HomeViewModel @Inject constructor(
     }
 
     private val _uiState = MutableStateFlow(
-        HomeUiState(userFullName = sessionManager.session.value?.user?.fullName ?: "")
+        HomeUiState(
+            userFullName = sessionManager.session.value?.user?.fullName ?: "",
+            canUseReceivingEntry = PagePermissions.canUseReceivingEntry(sessionManager.session.value?.user)
+        )
     )
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 

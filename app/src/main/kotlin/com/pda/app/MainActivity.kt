@@ -25,6 +25,7 @@ import com.pda.app.data.session.SessionManager
 import com.pda.app.ui.batchdetail.BatchDetailScreen
 import com.pda.app.ui.dockreceiving.DockReceivingScreen
 import com.pda.app.ui.home.HomeScreen
+import com.pda.app.ui.receivingentry.ReceivingEntryFlow
 import com.pda.app.ui.i18n.AppLanguage
 import com.pda.app.ui.i18n.LocalAppLanguage
 import com.pda.app.ui.i18n.LocalAppStrings
@@ -92,6 +93,9 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onNavigateToReceiveReport = { warehouseId ->
                                     navController.navigate("receive-report/$warehouseId")
+                                },
+                                onNavigateToReceivingEntry = { warehouseId ->
+                                    navController.navigate("receiving-entry/$warehouseId")
                                 }
                             )
                         }
@@ -100,6 +104,12 @@ class MainActivity : ComponentActivity() {
                             arguments = listOf(navArgument("warehouseId") { type = NavType.StringType })
                         ) {
                             DockReceivingScreen(onBack = { navController.popBackStack() })
+                        }
+                        composable(
+                            route = "receiving-entry/{warehouseId}",
+                            arguments = listOf(navArgument("warehouseId") { type = NavType.StringType })
+                        ) {
+                            ReceivingEntryFlow(onExit = { navController.popBackStack() })
                         }
                         composable(
                             route = "receive-report/{warehouseId}",

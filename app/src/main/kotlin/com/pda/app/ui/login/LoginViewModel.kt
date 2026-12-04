@@ -7,6 +7,7 @@ import com.pda.app.data.NetworkResult
 import com.pda.app.data.prefs.UserPreferences
 import com.pda.app.data.repository.AuthRepository
 import com.pda.app.data.session.CustomerDirectory
+import com.pda.app.data.session.PendingBatchCloser
 import com.pda.app.data.session.SessionManager
 import com.pda.app.ui.i18n.AppLanguage
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -27,7 +28,8 @@ class LoginViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val sessionManager: SessionManager,
     private val userPreferences: UserPreferences,
-    private val customerDirectory: CustomerDirectory
+    private val customerDirectory: CustomerDirectory,
+    private val pendingBatchCloser: PendingBatchCloser
 ) : ViewModel() {
 
     private companion object {
@@ -77,6 +79,8 @@ class LoginViewModel @Inject constructor(
                         // 尽量提前预热活跃客户列表；不阻塞跳转到 Home，失败/较慢也有 Dock 消费端的
                         // ensureLoaded() 兜底（见 CustomerDirectory）。
                         viewModelScope.launch { customerDirectory.ensureLoaded() }
+                        // 上次退出收货录入时没关掉的批次（断网 / 杀进程），登录后补关（设计 §6.1 第 6 点）。
+                        pendingBatchCloser.closeAllInBackground()
                         _uiState.value = LoginUiState.Success(result.data.token, result.data.user)
                     }
                     is NetworkResult.Error -> {

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.MoveToInbox
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -56,6 +57,7 @@ fun HomeScreen(
     onLogout: () -> Unit,
     onNavigateToDockReceiving: (Int) -> Unit,
     onNavigateToReceiveReport: (Int) -> Unit,
+    onNavigateToReceivingEntry: (Int) -> Unit,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -190,34 +192,42 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // 功能磁贴行：Dock Receive + 预留
+            // 功能磁贴：第一行收货（码头收货 / 收货录入），第二行报表（收货报表 / 预留给「我的收货」）
+            val goWith: ((Int) -> Unit) -> Unit = { navigate ->
+                val wh = uiState.selectedWarehouse
+                if (wh == null) {
+                    scope.launch { snackbarHostState.showSnackbar(strings.home_selectWarehouseFirst) }
+                } else {
+                    navigate(wh.id)
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                 ActionTile(
                     label = strings.home_dockReceive,
                     icon = Icons.Default.MoveToInbox,
                     enabled = uiState.selectedWarehouse != null,
                     modifier = Modifier.weight(1f)
-                ) {
-                    val wh = uiState.selectedWarehouse
-                    if (wh == null) {
-                        scope.launch { snackbarHostState.showSnackbar(strings.home_selectWarehouseFirst) }
-                    } else {
-                        onNavigateToDockReceiving(wh.id)
-                    }
+                ) { goWith(onNavigateToDockReceiving) }
+                if (uiState.canUseReceivingEntry) {
+                    ActionTile(
+                        label = strings.home_receivingEntry,
+                        icon = Icons.Default.QrCodeScanner,
+                        enabled = uiState.selectedWarehouse != null,
+                        modifier = Modifier.weight(1f)
+                    ) { goWith(onNavigateToReceivingEntry) }
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                 ActionTile(
                     label = strings.home_receiveReport,
                     icon = Icons.Default.Assessment,
                     enabled = uiState.selectedWarehouse != null,
                     modifier = Modifier.weight(1f)
-                ) {
-                    val wh = uiState.selectedWarehouse
-                    if (wh == null) {
-                        scope.launch { snackbarHostState.showSnackbar(strings.home_selectWarehouseFirst) }
-                    } else {
-                        onNavigateToReceiveReport(wh.id)
-                    }
-                }
+                ) { goWith(onNavigateToReceiveReport) }
+                Spacer(Modifier.weight(1f))
             }
         }
     }
