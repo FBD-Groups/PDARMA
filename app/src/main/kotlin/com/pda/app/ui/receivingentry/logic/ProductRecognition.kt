@@ -19,25 +19,35 @@ data class ResolvedCodes(
 
 private val AI_UPC = Regex("^\\d{12,13}$")
 private val WHITESPACE = Regex("\\s+")
+private val LETTER_OR_DIGIT = Regex("[\\p{L}\\p{N}]")
+private val AI_PLACEHOLDERS = setOf("N/A", "NA", "NONE", "NULL", "UNKNOWN", "NOT VISIBLE", "NOT AVAILABLE")
 
-/** 按拍摄顺序合并：条码取并集；AI 每个字段取第一张有值的（先到的不被后到的空值覆盖）。 */
+/** AI 读不到时常回「N/A」「Not visible」之类的占位文字：去首尾空白后当没给。 */
+internal fun normalizeAiValue(raw: String?): String? {
+    val v = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (v.uppercase() in AI_PLACEHOLDERS || !LETTER_OR_DIGIT.containsMatchIn(v)) return null
+    return v
+}
+
+/** 按拍摄顺序合并：条码取并集；AI 每个字段取第一张有效值的（先到的不被后到的空值 / 占位值覆盖）。 */
 fun resolveProductCodes(photos: List<PhotoRecognition>, tracking: String?): ResolvedCodes {
     val classified = classifyBarcodes(photos.flatMap { it.barcodes }, tracking)
     fun firstAi(pick: (ProductAnalysis) -> String?): String? =
-        photos.firstNotNullOfOrNull { p -> p.ai?.let(pick)?.trim()?.takeIf { it.isNotEmpty() } }
+        photos.firstNotNullOfOrNull { p -> p.ai?.let(pick) }
 
     var upc = classified.upc
     var ean = classified.ean
-    val aiUpc = firstAi { it.upcCode }?.takeIf { it.matches(AI_UPC) }
+    val aiUpc = firstAi { it.upcCode?.trim()?.takeIf { v -> v.matches(AI_UPC) } }
     if (upc == null && ean == null && aiUpc != null) {
         if (aiUpc.length == 13) ean = aiUpc else upc = aiUpc
     }
     return ResolvedCodes(
-        serial = pickSerial(firstAi { it.serialNumber }, classified.serialCandidates),
+        // SN 和条码候选同一条长度下限（设计 §6.2 第 1 点「少于 6 位的」）。
+        serial = pickSerial(firstAi { normalizeAiValue(it.serialNumber)?.takeIf { v -> v.length >= MIN_SERIAL_LENGTH } }, classified.serialCandidates),
         upc = upc,
         ean = ean,
-        aiSku = firstAi { it.sku },
-        aiCondition = firstAi { it.condition }
+        aiSku = firstAi { normalizeAiValue(it.sku) },
+        aiCondition = firstAi { normalizeAiValue(it.condition) }
     )
 }
 
@@ -46,7 +56,7 @@ fun resolveProductCodes(photos: List<PhotoRecognition>, tracking: String?): Reso
  * AI 没给 → 条码候选只剩一个才用，多个不猜。
  */
 fun pickSerial(aiSerial: String?, candidates: List<String>): String? {
-    val ai = aiSerial?.trim()?.takeIf { it.isNotEmpty() }
+    val ai = normalizeAiValue(aiSerial)
     if (ai != null) return candidates.firstOrNull { looseSerialKey(it) == looseSerialKey(ai) } ?: ai
     return candidates.singleOrNull()
 }

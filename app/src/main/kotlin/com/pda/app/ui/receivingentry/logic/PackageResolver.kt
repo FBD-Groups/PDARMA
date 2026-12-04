@@ -47,6 +47,9 @@ sealed interface PackageLookup {
 /** 照片已满的 400 是纯字符串，开头固定（ReceivingService.cs:1785）。 */
 const val PHOTO_FULL_PREFIX = "A receiving item can have at most"
 
+/** 建包裹时批次已被删掉的 400，纯字符串（ReceivingService.cs:1658）。 */
+const val BATCH_NOT_FOUND_PREFIX = "Receiving batch not found"
+
 class PackageResolver(
     private val warehouseId: Int,
     private val entryRepo: ReceivingEntryRepository,
@@ -64,18 +67,27 @@ class PackageResolver(
 
     private val batchMutex = Mutex()
 
+    /**
+     * 查包裹到建包裹整段串行：建包裹请求发出后不可取消（见 [createPackage]），
+     * 取消后马上重扫同一面单的 resolve 要等它结束再查，才查得到刚建的包裹，不再建第二个。
+     */
+    private val resolveMutex = Mutex()
+
     /** 本次已经挂过（或确定不用挂）面单照片的包裹。 */
     private val photoHandled = mutableSetOf<Int>()
 
+    /** 建包裹请求里带过面单照片的 Tracking：请求超时但服务器其实建好了，重试查到它时照片已经在上面。 */
+    private val photoSentOnCreate = mutableSetOf<String>()
+
     /** 每次调用都先查（重试也一样），查到复用，确认没有才建。 */
-    suspend fun resolve(input: LabelInput): PackageLookup {
+    suspend fun resolve(input: LabelInput): PackageLookup = resolveMutex.withLock {
         val rows = when (val r = entryRepo.findPackages(warehouseId, input.tracking).awaitResult()) {
             is NetworkResult.Success -> r.data
-            is NetworkResult.Error -> return PackageLookup.LookupFailed(r.message)
-            NetworkResult.Loading -> return PackageLookup.LookupFailed("")
+            is NetworkResult.Error -> return@withLock PackageLookup.LookupFailed(r.message)
+            NetworkResult.Loading -> return@withLock PackageLookup.LookupFailed("")
         }
         val existing = pickPackage(rows)
-        return if (existing != null) {
+        if (existing != null) {
             PackageLookup.Found(existing, isOldPackage(existing.receivedDate, now()), attachLabelPhoto(existing, input))
         } else {
             createPackage(input)
@@ -87,6 +99,10 @@ class PackageResolver(
         val bytes = input.labelPhoto ?: return LabelPhotoStatus.NoPhoto
         val id = pkg.receivingItemId
         if (id in photoHandled) return LabelPhotoStatus.AlreadyAttached
+        if (input.tracking in photoSentOnCreate) {
+            photoHandled += id
+            return LabelPhotoStatus.AlreadyAttached
+        }
         if (!pkg.status.equals("O", ignoreCase = true)) {
             photoHandled += id
             return LabelPhotoStatus.SkippedClosed
@@ -133,19 +149,28 @@ class PackageResolver(
                 source = input.source,
                 needsReview = false
             )
-            when (val r = dockRepo.createItem(req).awaitResult()) {
+            // 请求一旦发出就不可取消：服务器可能已经建好，记账要做完（同 ensureBatch）；
+            // 重扫的 resolve 由 resolveMutex 挡着，等这里结束后再查，查得到刚建的包裹。
+            val (r, replaceBatch) = withContext(NonCancellable) {
+                val marked = dockUrl != null && photoSentOnCreate.add(input.tracking)
+                val res = dockRepo.createItem(req).awaitResult()
+                // 4xx 是后端明确拒绝，包裹没建，照片也就没挂上；超时 / 断网 / 5xx 结果不确定，保留记号。
+                if (marked && res is NetworkResult.Error && res.code in 400..499) photoSentOnCreate -= input.tracking
+                val gone = res is NetworkResult.Error && isBatchGone(res) && attempt == 0
+                if (gone) {
+                    // 批次已不是 Open（比如被网页端关了）或已被删：从列表删掉，换新批次再建。
+                    if (currentBatchId == batchId) currentBatchId = null
+                    storeSafely("remove batch $batchId") { batchStore.remove(batchId) }
+                }
+                res to gone
+            }
+            currentCoroutineContext().ensureActive()
+            when (r) {
                 is NetworkResult.Success -> return PackageLookup.Created(
                     PackageRow(r.data, input.tracking, carrier, input.customer?.id, input.customer?.name, null, "O", now()),
                     photo
                 )
-                is NetworkResult.Error ->
-                    if (r.code == 409 && attempt == 0) {
-                        // 批次已不是 Open（比如被网页端关了）：从列表删掉，换新批次再建。
-                        if (currentBatchId == batchId) currentBatchId = null
-                        storeSafely("remove batch $batchId") { batchStore.remove(batchId) }
-                    } else {
-                        return PackageLookup.CreateFailed(r.message)
-                    }
+                is NetworkResult.Error -> if (!replaceBatch) return PackageLookup.CreateFailed(r.message)
                 NetworkResult.Loading -> return PackageLookup.CreateFailed("")
             }
         }
@@ -174,6 +199,10 @@ class PackageResolver(
         currentCoroutineContext().ensureActive()
         result
     }
+
+    /** 409：批次已不是 Open；400「Receiving batch not found」：批次已被删。两种都换新批次重建一次。 */
+    private fun isBatchGone(r: NetworkResult.Error): Boolean =
+        r.code == 409 || (r.code == 400 && r.message.trim().startsWith(BATCH_NOT_FOUND_PREFIX))
 
     /** 待关列表（DataStore）读写失败不影响收货：批次仍由 [currentBatchId] 记着，退出时照样关。 */
     private suspend fun storeSafely(what: String, block: suspend () -> Unit) {

@@ -148,4 +148,32 @@ class SaveCoordinatorTest {
         repo.packageDetails += NetworkResult.Error("offline")
         assertEquals(SaveStep.Error("offline"), coordinator.save(draft(), emptySet(), false))
     }
+
+    @Test
+    fun `voided package fails as gone before any write-back`() = runTest {
+        repo.packageDetails += NetworkResult.Success(ReceivingItemDetailDto(3, trackingNumber = "1Z", status = "V"))
+        assertEquals(SaveStep.Failed(SaveFailure.PackageGone), coordinator.save(draft(), emptySet(), false))
+        assertTrue(repo.customerUpdates.isEmpty())
+        assertTrue(repo.alertQueries.isEmpty())
+        assertTrue(repo.saveRequests.isEmpty())
+    }
+
+    @Test
+    fun `deleted package 404 fails as gone`() = runTest {
+        repo.packageDetails += NetworkResult.Error("Failed to load package (404)", 404)
+        assertEquals(SaveStep.Failed(SaveFailure.PackageGone), coordinator.save(draft(), emptySet(), false))
+        assertTrue(repo.customerUpdates.isEmpty())
+        assertTrue(repo.saveRequests.isEmpty())
+    }
+
+    @Test
+    fun `draft without customer uses the db customer, neither side is missing customer`() = runTest {
+        repo.packageDetails += pkg(customer = CustomerRef(8, "Segway"))
+        assertEquals(SaveStep.CustomerConflict(CustomerRef(8, "Segway")), coordinator.save(draft(customer = null), emptySet(), false))
+
+        repo.packageDetails += pkg(customer = null)
+        assertEquals(SaveStep.Failed(SaveFailure.NoCustomer), coordinator.save(draft(customer = null), emptySet(), false))
+        assertTrue(repo.customerUpdates.isEmpty())
+        assertTrue(repo.saveRequests.isEmpty())
+    }
 }

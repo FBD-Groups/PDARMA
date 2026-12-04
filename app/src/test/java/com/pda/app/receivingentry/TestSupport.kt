@@ -82,7 +82,15 @@ class FakeDockRepo : ReceivingRepository(throwingProxy(), entryTestJson) {
         val gate = batchGate ?: return result(r)
         return flow { emit(NetworkResult.Loading); gate.await(); emit(r) }
     }
-    override fun createItem(req: CreateItemRequest): Flow<NetworkResult<Int>> { createItemRequests += req; return result(createItemResults.removeFirst()) }
+    /** 不为 null 时，建包裹会挂起到它 complete（模拟请求在途）。 */
+    var createItemGate: CompletableDeferred<Unit>? = null
+
+    override fun createItem(req: CreateItemRequest): Flow<NetworkResult<Int>> {
+        createItemRequests += req
+        val r = createItemResults.removeFirst()
+        val gate = createItemGate ?: return result(r)
+        return flow { emit(NetworkResult.Loading); gate.await(); emit(r) }
+    }
     override fun uploadPhoto(bytes: ByteArray, filename: String): Flow<NetworkResult<String>> { dockUploads++; return result(dockUploadResult) }
     override fun closeBatch(batchId: Int): Flow<NetworkResult<Unit>> { closed += batchId; return result(closeResults[batchId] ?: NetworkResult.Success(Unit)) }
 

@@ -12,7 +12,7 @@ data class ScannedBarcode(val value: String, val kind: BarcodeKind)
 data class ClassifiedBarcodes(val upc: String?, val ean: String?, val serialCandidates: List<String>)
 
 private val LINEAR_KINDS = setOf(BarcodeKind.CODE_128, BarcodeKind.CODE_39, BarcodeKind.CODE_93, BarcodeKind.ITF, BarcodeKind.CODABAR)
-private const val MIN_SERIAL_LENGTH = 6
+internal const val MIN_SERIAL_LENGTH = 6
 private val DIGITS = Regex("^\\d+$")
 
 /**

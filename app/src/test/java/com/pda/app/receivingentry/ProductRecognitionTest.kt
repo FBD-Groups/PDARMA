@@ -57,4 +57,42 @@ class ProductRecognitionTest {
         assertNull(r.upc)
         assertNull(resolveProductCodes(listOf(PhotoRecognition(ai = ai(upc = "N/A"))), null).upc)
     }
+
+    @Test
+    fun `placeholder ai serial on photo 1 does not hide the real one on photo 2`() {
+        val photos = listOf(
+            PhotoRecognition(ai = ai(sn = "N/A")),
+            PhotoRecognition(ai = ai(sn = "XYZ98765"))
+        )
+        assertEquals("XYZ98765", resolveProductCodes(photos, null).serial)
+    }
+
+    @Test
+    fun `placeholder or too short ai serial falls back to the single barcode candidate`() {
+        val barcode = listOf(ScannedBarcode("SN778899", BarcodeKind.CODE_128))
+        for (placeholder in listOf("Not visible", " unknown ", "-", "?", "--/--", "AB12")) {
+            val r = resolveProductCodes(listOf(PhotoRecognition(barcodes = barcode, ai = ai(sn = placeholder))), null)
+            assertEquals(placeholder, "SN778899", r.serial)
+        }
+    }
+
+    @Test
+    fun `placeholder ai upc on photo 1 does not drop a valid upc on photo 2`() {
+        val photos = listOf(
+            PhotoRecognition(ai = ai(upc = "N/A")),
+            PhotoRecognition(ai = ai(upc = "042100005264"))
+        )
+        assertEquals("042100005264", resolveProductCodes(photos, null).upc)
+    }
+
+    @Test
+    fun `placeholder ai sku and condition are dropped`() {
+        val photos = listOf(
+            PhotoRecognition(ai = ai(sku = "none", cond = "N/A")),
+            PhotoRecognition(ai = ai(sku = " A1-BLK ", cond = "Damage"))
+        )
+        val r = resolveProductCodes(photos, null)
+        assertEquals("A1-BLK", r.aiSku)
+        assertEquals("Damage", r.aiCondition)
+    }
 }

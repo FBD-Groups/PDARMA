@@ -167,5 +167,56 @@ class PackageResolverTest {
         assertTrue(retry is PackageLookup.Found)
         assertEquals(2, entry.findCalls)
         assertEquals(1, dock.batchCalls)
+        // 超时的建包裹请求带了 dock 照片：服务器可能已经挂上，查到时不再传 / 挂第二次。
+        assertEquals(LabelPhotoStatus.AlreadyAttached, (retry as PackageLookup.Found).photo)
+        assertEquals(0, entry.unitUploads)
+        assertTrue(entry.attached.isEmpty())
+    }
+
+    @Test
+    fun `create rejected with 4xx does not count the photo as attached`() = runTest {
+        dock.batchResults += NetworkResult.Success(BatchInfo(50, "B-50"))
+        dock.createItemResults += NetworkResult.Error("Invalid photo url", 400)
+        assertTrue(resolver.resolve(input()) is PackageLookup.CreateFailed)
+        entry.packagesResult = NetworkResult.Success(listOf(row(3, "O")))
+        assertEquals(LabelPhotoStatus.Attached, (resolver.resolve(input()) as PackageLookup.Found).photo)
+        assertEquals(1, entry.attached.size)
+    }
+
+    @Test
+    fun `create 400 batch not found drops the batch and retries on a new one`() = runTest {
+        dock.batchResults += NetworkResult.Success(BatchInfo(50, "B-50"))
+        dock.batchResults += NetworkResult.Success(BatchInfo(51, "B-51"))
+        dock.createItemResults += NetworkResult.Error("Receiving batch not found.", 400)
+        dock.createItemResults += NetworkResult.Success(77)
+        assertTrue(resolver.resolve(input()) is PackageLookup.Created)
+        assertEquals(listOf(50, 51), dock.createItemRequests.map { it.receivingBatchId })
+        assertEquals(listOf(PendingBatch(51, 9)), store.items)
+        assertEquals(51, resolver.currentBatchId)
+    }
+
+    @Test
+    fun `cancelled while the package is being created, a quick rescan finds it instead of creating another`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        dock.batchResults += NetworkResult.Success(BatchInfo(50, "B-50"))
+        dock.createItemResults += NetworkResult.Success(77)
+        dock.createItemGate = gate
+
+        val first = launch { resolver.resolve(input()) }
+        runCurrent()
+        assertEquals(1, dock.createItemRequests.size)
+        first.cancel()                                   // 重扫：createItem 还在途
+        val restarted = async { resolver.resolve(input()) }
+        runCurrent()
+        entry.packagesResult = NetworkResult.Success(listOf(row(77, "O")))
+        gate.complete(Unit)                              // 服务器那边包裹建好了
+        advanceUntilIdle()
+
+        assertTrue(first.isCancelled)
+        val found = restarted.await() as PackageLookup.Found
+        assertEquals(77, found.pkg.receivingItemId)
+        assertEquals(LabelPhotoStatus.AlreadyAttached, found.photo)
+        assertEquals(1, dock.createItemRequests.size)
+        assertEquals(2, entry.findCalls)
     }
 }

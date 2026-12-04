@@ -64,17 +64,23 @@ class SaveCoordinator(
         savedOnPackageThisSession: Boolean,
         onSubmitting: () -> Unit = {}
     ): SaveStep {
-        val local = draft.customer ?: return SaveStep.Failed(SaveFailure.NoCustomer)
+        // 草稿没有客户也照样读包裹：数据库已有客户时改用它（设计 §6.5 第 2 步），两边都没有才算缺客户。
+        val draftCustomer = draft.customer
         var pkg = when (val r = repo.getPackage(draft.receivingItemId).awaitResult()) {
             is NetworkResult.Success -> r.data
-            is NetworkResult.Error -> return SaveStep.Error(r.message)
+            is NetworkResult.Error ->
+                return if (r.code == 404) SaveStep.Failed(SaveFailure.PackageGone) else SaveStep.Error(r.message)
             NetworkResult.Loading -> return SaveStep.Error("")
         }
-        when (val d = decideWriteBack(pkg.customerRef(), local, draft.customerChangedByOperator)) {
-            WriteBackDecision.Keep -> Unit
+        // 包裹已作废：任何写回之前就停下，交给 ViewModel 换包裹。
+        if (pkg.status.equals("V", ignoreCase = true)) return SaveStep.Failed(SaveFailure.PackageGone)
+        // decideWriteBack 只在草稿有客户时给出 Keep / Write，下面两条分支里它一定非空。
+        val local = when (val d = decideWriteBack(pkg.customerRef(), draftCustomer, draft.customerChangedByOperator)) {
+            WriteBackDecision.Keep -> checkNotNull(draftCustomer)
             WriteBackDecision.Missing -> return SaveStep.Failed(SaveFailure.NoCustomer)
             is WriteBackDecision.UseDb -> return SaveStep.CustomerConflict(d.customer)
             WriteBackDecision.Write -> {
+                val target = checkNotNull(draftCustomer)
                 if (draft.customerChangedByOperator) {
                     // 打开 ③a 和点保存之间可能有别的手机存了一件（设计 §6.5 第 2 步）。
                     val t = pkg.trackingNumber?.takeIf { it.isNotBlank() } ?: draft.tracking
@@ -82,7 +88,7 @@ class SaveCoordinator(
                         PackageUnits.presence(repo, warehouseId, t, draft.receivingItemId) != UnitPresence.NoUnits
                     ) return SaveStep.CustomerChangeBlocked
                 }
-                (repo.updatePackageCustomer(pkg, local).awaitResult() as? NetworkResult.Error)
+                (repo.updatePackageCustomer(pkg, target).awaitResult() as? NetworkResult.Error)
                     ?.let { return SaveStep.Error(it.message) }
                 // PUT 没有并发控制：写完再读一次，被别人改了就改用读到的（设计 §6.5）。
                 pkg = when (val again = repo.getPackage(draft.receivingItemId).awaitResult()) {
@@ -91,9 +97,10 @@ class SaveCoordinator(
                     NetworkResult.Loading -> return SaveStep.Error("")
                 }
                 val now = pkg.customerRef()
-                if (now?.id != local.id) {
+                if (now?.id != target.id) {
                     return if (now != null) SaveStep.CustomerConflict(now) else SaveStep.Error("Customer write-back failed")
                 }
+                target
             }
         }
 

@@ -12,7 +12,7 @@ const val ALERT_NONE_PLACEHOLDER = "__PDA_NONE__"
 enum class AlertRole {
     /** C：后端这次保存会关掉的那条；确认后保存成功要 acknowledge。 */
     Closes,
-    /** W：绑定了别的 SN / RMA，本次保存不会关它；只提醒，不记、不 acknowledge。 */
+    /** W：绑定了别的 SN / RMA，本次保存不会关它；确认后照样记下（同一件重试不再弹），但永远不 acknowledge。 */
     Other
 }
 
