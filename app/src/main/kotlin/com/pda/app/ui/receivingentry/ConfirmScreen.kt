@@ -56,8 +56,7 @@ fun ConfirmScreen(
     BackHandler(enabled = busy) {}
 
     Column(Modifier.fillMaxSize()) {
-        PdaTopBar(title = s.rcv_title, onBack = if (busy) null else onBack)
-        FixedCustomerBanner(state.fixedCustomer)
+        PdaTopBar(title = s.rcv_title, onBack = if (busy) null else onBack, trailing = fixedCustomerTrailing(state.fixedCustomer))
         StepBar(current = 2)
         Column(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),

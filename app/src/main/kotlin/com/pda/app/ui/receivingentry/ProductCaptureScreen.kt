@@ -90,8 +90,7 @@ fun ProductCaptureScreen(
     )
 
     Column(Modifier.fillMaxSize()) {
-        PdaTopBar(title = s.rcv_title, onBack = back)
-        FixedCustomerBanner(state.fixedCustomer)
+        PdaTopBar(title = s.rcv_title, onBack = back, trailing = fixedCustomerTrailing(state.fixedCustomer))
         StepBar(current = 1)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CameraCapture(

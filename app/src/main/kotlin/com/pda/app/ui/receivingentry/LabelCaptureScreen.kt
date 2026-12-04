@@ -47,8 +47,7 @@ fun LabelCaptureScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        PdaTopBar(title = s.rcv_title, onBack = onBack)
-        FixedCustomerBanner(fixedCustomer)
+        PdaTopBar(title = s.rcv_title, onBack = onBack, trailing = fixedCustomerTrailing(fixedCustomer))
         StepBar(current = 0)
         CameraCapture(modifier = Modifier.weight(1f).fillMaxWidth(), onPhotoCaptured = onCaptured)
         Column(Modifier.fillMaxWidth().padding(16.dp)) {

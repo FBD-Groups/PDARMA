@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,6 +32,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,24 +60,30 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * 固定客户色条：顶栏下面通栏显示「固定客户：A」，只显示、不能点（设置页设计 §3.1）。
- * [customer] 为 null（「全部」）时什么都不画。
+ * 固定客户标签：放在顶栏右侧，锁形图标 + 客户名，只显示、不能点（设置页设计 §3.1）。
+ * 不另占一行，给相机多留空间；读屏时念「固定客户：A」。
  */
 @Composable
-fun FixedCustomerBanner(customer: CustomerRef?) {
-    if (customer == null) return
-    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+fun FixedCustomerChip(customer: CustomerRef) {
+    val label = LocalAppStrings.current.rcv_fixedCustomerBanner(customer.name)
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        shape = RoundedCornerShape(50),
+        modifier = Modifier
+            .widthIn(max = 200.dp)
+            .clearAndSetSemantics { contentDescription = label }
+    ) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.Default.Lock,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(14.dp)
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(4.dp))
             Text(
-                LocalAppStrings.current.rcv_fixedCustomerBanner(customer.name),
-                style = MaterialTheme.typography.titleSmall,
+                customer.name,
+                style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                 maxLines = 1,
@@ -83,6 +92,10 @@ fun FixedCustomerBanner(customer: CustomerRef?) {
         }
     }
 }
+
+/** 顶栏 trailing：有固定客户时显示 [FixedCustomerChip]，「全部」时为 null（不占位）。 */
+fun fixedCustomerTrailing(customer: CustomerRef?): (@Composable () -> Unit)? =
+    customer?.let { c -> { FixedCustomerChip(c) } }
 
 /** ① ② ③ 步骤条。[current] 从 0 开始。 */
 @Composable

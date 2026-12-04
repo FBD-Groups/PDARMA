@@ -62,8 +62,7 @@ fun PickScreen(
     var query by rememberSaveable(tab) { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize()) {
-        PdaTopBar(title = s.rcv_pickTitle, onBack = onBack)
-        FixedCustomerBanner(state.fixedCustomer)
+        PdaTopBar(title = s.rcv_pickTitle, onBack = onBack, trailing = fixedCustomerTrailing(state.fixedCustomer))
         Column(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (tabs.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 tabs.forEach { t ->
