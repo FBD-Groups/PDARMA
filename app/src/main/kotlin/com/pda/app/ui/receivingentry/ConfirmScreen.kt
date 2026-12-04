@@ -1,5 +1,6 @@
 package com.pda.app.ui.receivingentry
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -50,9 +51,12 @@ fun ConfirmScreen(
 ) {
     val s = LocalAppStrings.current
     val chinese = LocalAppLanguage.current == AppLanguage.Chinese
+    // 保存 / 核对在途时不能离开 ③：结果回来要落在这一件上（返回、补拍、补选都先挡住）。
+    val busy = state.savePhase != SavePhase.Idle
+    BackHandler(enabled = busy) {}
 
     Column(Modifier.fillMaxSize()) {
-        PdaTopBar(title = s.rcv_title, onBack = onBack)
+        PdaTopBar(title = s.rcv_title, onBack = if (busy) null else onBack)
         StepBar(current = 2)
         Column(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -66,7 +70,7 @@ fun ConfirmScreen(
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = onRetake) { Text(s.rcv_retake) }
+                TextButton(onClick = onRetake, enabled = !busy) { Text(s.rcv_retake) }
             }
             PhotoStrip(state.photos, onDelete = null, onRetry = onRetryUpload, contentPadding = PaddingValues(0.dp))
 
@@ -78,11 +82,13 @@ fun ConfirmScreen(
                     FieldRow(
                         s.rcv_fieldCustomer, state.customer?.customer?.name, required = true,
                         actionLabel = if (state.customer == null) s.rcv_pickCustomer else s.rcv_change,
+                        actionEnabled = !busy,
                         onAction = { onPick(PickTab.Customer) }
                     )
                     FieldRow(
                         s.rcv_fieldProduct, state.product.selected?.let { "${it.sku} · ${it.productName}" }, required = true,
                         actionLabel = if (state.product.selected == null) s.rcv_pickProduct else s.rcv_change,
+                        actionEnabled = !busy,
                         onAction = { onPick(PickTab.Product) }
                     )
                     state.serial?.let { FieldRow(s.rcv_fieldSerial, it) }
@@ -154,12 +160,19 @@ fun ConfirmScreen(
 
 /** 一行字段。required 且没值：红框 + 「没识别到，请选」，整行可点。 */
 @Composable
-private fun FieldRow(label: String, value: String?, required: Boolean = false, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+private fun FieldRow(
+    label: String,
+    value: String?,
+    required: Boolean = false,
+    actionLabel: String? = null,
+    actionEnabled: Boolean = true,
+    onAction: (() -> Unit)? = null
+) {
     val s = LocalAppStrings.current
     val missing = required && value == null
     val base = Modifier.fillMaxWidth().heightIn(min = 40.dp)
     val decorated = if (missing && onAction != null) {
-        base.border(1.dp, MaterialTheme.colorScheme.error, RoundedCornerShape(8.dp)).clickable(onClick = onAction)
+        base.border(1.dp, MaterialTheme.colorScheme.error, RoundedCornerShape(8.dp)).clickable(enabled = actionEnabled, onClick = onAction)
     } else base
     Row(decorated.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(88.dp))
@@ -170,7 +183,7 @@ private fun FieldRow(label: String, value: String?, required: Boolean = false, a
             modifier = Modifier.weight(1f)
         )
         if (actionLabel != null && onAction != null) {
-            TextButton(onClick = onAction) { Text(actionLabel) }
+            TextButton(onClick = onAction, enabled = actionEnabled) { Text(actionLabel) }
         }
     }
 }

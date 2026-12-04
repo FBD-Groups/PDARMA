@@ -59,7 +59,7 @@ class SaveCoordinatorTest {
     @Test
     fun `operator change is blocked when this session already saved on the package`() = runTest {
         repo.packageDetails += pkg(customer = CustomerRef(8, "Segway"))
-        assertEquals(SaveStep.CustomerChangeBlocked, coordinator.save(draft(changed = true), emptySet(), savedOnPackageThisSession = true))
+        assertEquals(SaveStep.CustomerChangeBlocked(CustomerRef(8, "Segway")), coordinator.save(draft(changed = true), emptySet(), savedOnPackageThisSession = true))
         assertTrue(repo.unitQueries.isEmpty())
     }
 
@@ -67,7 +67,7 @@ class SaveCoordinatorTest {
     fun `operator change rechecks units before PUT`() = runTest {
         repo.packageDetails += pkg(customer = CustomerRef(8, "Segway"))
         repo.unitPages = { _, _ -> NetworkResult.Success(UnitPage(listOf(unit("u", 3)), 1)) }
-        assertEquals(SaveStep.CustomerChangeBlocked, coordinator.save(draft(changed = true), emptySet(), false))
+        assertEquals(SaveStep.CustomerChangeBlocked(CustomerRef(8, "Segway")), coordinator.save(draft(changed = true), emptySet(), false))
         assertTrue(repo.customerUpdates.isEmpty())
 
         repo.packageDetails += pkg(customer = CustomerRef(8, "Segway"))

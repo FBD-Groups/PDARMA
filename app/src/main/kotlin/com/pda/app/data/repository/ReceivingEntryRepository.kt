@@ -27,6 +27,7 @@ import com.pda.app.data.api.model.toPackageRow
 import com.pda.app.data.api.model.toRequirement
 import com.pda.app.data.api.model.toUnitPage
 import com.pda.app.data.errorResultFrom
+import com.pda.app.data.serverErrorText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -209,7 +210,11 @@ open class ReceivingEntryRepository @Inject constructor(
             when {
                 resp.isSuccessful -> { resp.body()?.close(); SaveResponse.Created }
                 resp.code() in UNCERTAIN_HTTP -> SaveResponse.Uncertain
-                else -> SaveResponse.Rejected(resp.code(), errorResultFrom(resp, "Save failed").message)
+                else -> {
+                    // 只有错误体里的原文才算后端文字；兜底的「Save failed (404)」只用于日志。
+                    val server = serverErrorText(resp)
+                    SaveResponse.Rejected(resp.code(), server ?: "Save failed (${resp.code()})", fromServer = server != null)
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -218,7 +223,7 @@ open class ReceivingEntryRepository @Inject constructor(
             SaveResponse.Uncertain
         } catch (e: Exception) {
             Log.e(TAG, "matchAndReceive: ${e.message}", e)
-            SaveResponse.Rejected(0, e.message ?: NETWORK_FAIL)
+            SaveResponse.Rejected(0, e.message ?: NETWORK_FAIL, fromServer = false)
         }
         emit(NetworkResult.Success(outcome))
     }.flowOn(Dispatchers.IO)

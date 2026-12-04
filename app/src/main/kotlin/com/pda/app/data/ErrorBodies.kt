@@ -26,9 +26,13 @@ object ErrorBodies {
     }
 }
 
+/** 错误体里后端给的原文；没有（空、HTML 网关页、读失败）返回 null。错误体只能读一次。 */
+fun serverErrorText(resp: Response<*>): String? =
+    runCatching { ErrorBodies.parse(resp.errorBody()?.string()) }.getOrNull()
+
 /** 统一的 HTTP 错误 → `NetworkResult.Error`：优先后端原文，没有就按状态码给兜底文字。保留状态码。 */
 fun errorResultFrom(resp: Response<*>, fallback: String): NetworkResult.Error {
-    val server = runCatching { ErrorBodies.parse(resp.errorBody()?.string()) }.getOrNull()
+    val server = serverErrorText(resp)
     val message = server ?: when (resp.code()) {
         401 -> "Session expired, please sign in again"
         403 -> "No permission, contact your administrator"

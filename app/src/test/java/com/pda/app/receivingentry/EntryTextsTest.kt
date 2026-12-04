@@ -17,7 +17,8 @@ class EntryTextsTest {
         EntryMessage.Saved, EntryMessage.SavedReturnOrderMissing, EntryMessage.CustomerConflict("Pecron"),
         EntryMessage.CustomerChangeBlocked, EntryMessage.ErrNoCustomer, EntryMessage.ErrProductNotFound,
         EntryMessage.ErrProductAmbiguous, EntryMessage.ErrNoCode, EntryMessage.ErrAccessories,
-        EntryMessage.PackageGoneSwitched, EntryMessage.ErrServer, EntryMessage.NotSavedRetry,
+        EntryMessage.PackageGoneSwitched, EntryMessage.PackageGoneRelocateFailed, EntryMessage.ErrServer,
+        EntryMessage.ErrNetwork, EntryMessage.ErrNoPermission, EntryMessage.NotSavedRetry,
         EntryMessage.DuplicateSerial("SN1"), EntryMessage.Text("raw")
     )
 

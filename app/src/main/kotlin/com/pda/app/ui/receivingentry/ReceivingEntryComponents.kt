@@ -249,7 +249,7 @@ fun NoSerialDialog(
                     is UncertainHint.NewUnitAppeared -> Text(s.rcv_newUnitAppeared(h.time.hhmm()), color = MaterialTheme.colorScheme.tertiary)
                     UncertainHint.QueryFailed -> Text(s.rcv_unitsQueryFailed, color = MaterialTheme.colorScheme.error)
                     UncertainHint.ProbablySaved -> Text(s.rcv_probablySaved, color = MaterialTheme.colorScheme.tertiary)
-                    is UncertainHint.Neutral -> Text(h.message)
+                    is UncertainHint.Neutral -> Text(h.message.ifBlank { s.rcv_uncertainNoReason })
                 }
                 dialog.units?.let { u ->
                     Text(s.rcv_recentUnits, style = MaterialTheme.typography.labelLarge)

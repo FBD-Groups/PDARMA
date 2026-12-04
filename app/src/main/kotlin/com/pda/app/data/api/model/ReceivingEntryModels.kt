@@ -238,6 +238,10 @@ data class ReceivingAlertInfo(
 /** match-and-receive 的结果分三类：设计 §6.5「超时、断网、502 / 503 / 504」都算不确定。 */
 sealed interface SaveResponse {
     data object Created : SaveResponse
-    data class Rejected(val code: Int, val message: String) : SaveResponse
+    /**
+     * fromServer = message 是后端错误体里的原文；false 时 message 只是兜底 / 异常文字（可能是英文），
+     * 只能记日志，不能给员工看（按状态码换成中文提示）。
+     */
+    data class Rejected(val code: Int, val message: String, val fromServer: Boolean = true) : SaveResponse
     data object Uncertain : SaveResponse
 }

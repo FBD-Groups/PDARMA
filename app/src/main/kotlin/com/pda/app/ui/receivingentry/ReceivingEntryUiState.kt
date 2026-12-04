@@ -111,7 +111,7 @@ sealed interface UncertainHint {
     data object QueryFailed : UncertainHint
     /** 「退货单那一行已经被匹配，上次很可能已经存上了」：按钮「已保存，下一件」（默认）和「不挂退货单保存」。 */
     data object ProbablySaved : UncertainHint
-    /** 其他退货单 409：显示后端原文，两个按钮都不设默认。 */
+    /** 其他退货单 409：显示后端原文（为空时显示本地化的「说明不了」），两个按钮都不设默认。 */
     data class Neutral(val message: String) : UncertainHint
 }
 
@@ -135,10 +135,14 @@ sealed interface EntryMessage {
     data object ErrNoCode : EntryMessage
     data object ErrAccessories : EntryMessage
     data object PackageGoneSwitched : EntryMessage
+    /** 包裹已作废，按原 Tracking 重新找 / 建包裹也失败了。 */
+    data object PackageGoneRelocateFailed : EntryMessage
     data object ErrServer : EntryMessage
+    data object ErrNetwork : EntryMessage
+    data object ErrNoPermission : EntryMessage
     data object NotSavedRetry : EntryMessage
     data class DuplicateSerial(val serial: String) : EntryMessage
-    /** 后端原文（后端本身是中文的提示，或者没法归类的 400 / 409）。 */
+    /** 只放后端错误体里的原文（后端本身是中文的提示，或者没法归类的 400 / 409）；兜底 / 异常文字不能放这里。 */
     data class Text(val value: String) : EntryMessage
 }
 

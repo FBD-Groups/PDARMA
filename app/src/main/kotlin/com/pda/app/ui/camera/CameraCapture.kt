@@ -41,11 +41,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.pda.app.ui.i18n.LocalAppStrings
 import java.io.File
 import kotlin.math.sqrt
@@ -69,20 +71,27 @@ fun CameraCapture(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    var hasPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        )
-    }
+    fun granted() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    var hasPermission by remember { mutableStateOf(granted()) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasPermission = granted
     }
     LaunchedEffect(Unit) {
         if (!hasPermission) permissionLauncher.launch(Manifest.permission.CAMERA)
     }
+    // 员工可能去系统设置里开 / 关了权限再回来：每次回到前台重新查一次。
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { hasPermission = granted() }
     if (!hasPermission) {
-        Box(modifier = modifier, contentAlignment = Alignment.Center) {
-            Text(LocalAppStrings.current.dock_cameraPermission, textAlign = TextAlign.Center)
+        // 没有相机权限也照样放 controls：② 的「相册」不需要相机权限。快门禁用。
+        // 黑底和预览区一致，controls 里的白字（比如 ② 的张数）才看得见。
+        Box(modifier = modifier.background(Color.Black)) {
+            Text(
+                LocalAppStrings.current.dock_cameraPermission,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center).padding(16.dp)
+            )
+            controls { ShutterButton(ready = false, enabled = false, onClick = {}) }
         }
         return
     }

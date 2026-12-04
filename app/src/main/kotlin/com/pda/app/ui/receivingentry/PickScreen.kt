@@ -45,9 +45,12 @@ import com.pda.app.ui.i18n.LocalAppStrings
 fun PickScreen(
     state: ReceivingEntryUiState,
     customers: List<ActiveCustomer>,
+    customersLoading: Boolean,
     initialTab: PickTab,
     onBack: () -> Unit,
     onTab: (PickTab) -> Unit,
+    onRetryCustomers: () -> Unit,
+    onRetryLock: () -> Unit,
     onPickCustomer: (ActiveCustomer) -> Unit,
     onPickProduct: (ProductCandidate) -> Unit
 ) {
@@ -77,7 +80,9 @@ fun PickScreen(
                 modifier = Modifier.fillMaxWidth()
             )
             when (tab) {
-                PickTab.Customer -> CustomerList(state, customers, query.trim(), onPickCustomer, Modifier.weight(1f))
+                PickTab.Customer -> CustomerList(
+                    state, customers, customersLoading, query.trim(), onPickCustomer, onRetryCustomers, onRetryLock, Modifier.weight(1f)
+                )
                 PickTab.Product -> ProductList(state, query.trim(), onPickProduct, onRetry = { onTab(PickTab.Product) }, Modifier.weight(1f))
             }
         }
@@ -89,15 +94,23 @@ fun PickScreen(
 private fun CustomerList(
     state: ReceivingEntryUiState,
     customers: List<ActiveCustomer>,
+    customersLoading: Boolean,
     query: String,
     onPick: (ActiveCustomer) -> Unit,
+    onRetryCustomers: () -> Unit,
+    onRetryLock: () -> Unit,
     modifier: Modifier
 ) {
     val s = LocalAppStrings.current
     val lock = state.pick.customerLock
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when (lock) {
-            CustomerLock.Unknown, CustomerLock.Checking -> Row(verticalAlignment = Alignment.CenterVertically) {
+            // 设计 §4 ③a：确认不了按禁止处理，不能一直转圈。
+            CustomerLock.Unknown -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(s.rcv_customerLockUnknown, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = onRetryLock) { Text(s.common_retry) }
+            }
+            CustomerLock.Checking -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
                 Text(s.rcv_customerChecking, style = MaterialTheme.typography.bodySmall)
@@ -107,16 +120,26 @@ private fun CustomerList(
                 Text(s.rcv_customerWillChange, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
             }
         }
-        val list = customers.filter { query.isEmpty() || it.code.contains(query, ignoreCase = true) || it.name.contains(query, ignoreCase = true) }
-        LazyColumn(Modifier.weight(1f)) {
-            items(list, key = { it.id }) { c ->
-                PickRow(
-                    main = "${c.code} · ${c.name}",
-                    sub = null,
-                    selected = c.id == state.customer?.customer?.id,
-                    enabled = lock == CustomerLock.Allowed,
-                    onClick = { onPick(c) }
-                )
+        when {
+            // CustomerDirectory 加载失败时列表是空的：给个提示和重试，不要空白一片。
+            customers.isEmpty() && customersLoading -> CircularProgressIndicator(Modifier.size(24.dp))
+            customers.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(s.rcv_customersLoadFailed, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+                TextButton(onClick = onRetryCustomers) { Text(s.common_retry) }
+            }
+            else -> {
+                val list = customers.filter { query.isEmpty() || it.code.contains(query, ignoreCase = true) || it.name.contains(query, ignoreCase = true) }
+                LazyColumn(Modifier.weight(1f)) {
+                    items(list, key = { it.id }) { c ->
+                        PickRow(
+                            main = "${c.code} · ${c.name}",
+                            sub = null,
+                            selected = c.id == state.customer?.customer?.id,
+                            enabled = lock == CustomerLock.Allowed,
+                            onClick = { onPick(c) }
+                        )
+                    }
+                }
             }
         }
     }

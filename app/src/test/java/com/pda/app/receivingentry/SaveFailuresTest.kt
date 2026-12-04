@@ -30,6 +30,22 @@ class SaveFailuresTest {
     }
 
     @Test
+    fun `only server body text for 400 and 409 is shown as is, the rest is classified by code`() {
+        assertEquals(SaveFailure.Other("退货单已结单，禁止匹配。"), classifySaveFailure(409, "退货单已结单，禁止匹配。", fromServer = true))
+        // 兜底 / 异常文字：不能原样显示。
+        assertEquals(SaveFailure.ServerError, classifySaveFailure(400, "Save failed (400)", fromServer = false))
+        assertEquals(SaveFailure.ServerError, classifySaveFailure(404, "Save failed (404)", fromServer = false))
+        assertEquals(SaveFailure.Network, classifySaveFailure(0, "java.net.SocketException: reset", fromServer = false))
+        assertEquals(SaveFailure.NoPermission, classifySaveFailure(403, "No permission, contact your administrator", fromServer = false))
+        // 后端原文但不是 400 / 409：也按状态码。
+        assertEquals(SaveFailure.NoPermission, classifySaveFailure(403, "Forbidden"))
+        assertEquals(SaveFailure.ServerError, classifySaveFailure(422, "Unprocessable"))
+        assertEquals(SaveFailure.ServerError, classifySaveFailure(409, "   "))
+        // 固定开头的后端文字照样识别；401 永远是会话过期。
+        assertEquals(SaveFailure.SessionExpired, classifySaveFailure(401, "Save failed (401)", fromServer = false))
+    }
+
+    @Test
     fun `return order 409 texts split into three groups`() {
         assertEquals(RoResaveConflict.ProbablySaved, classifyRoResaveConflict("该明细行已被匹配，请刷新后重新选择。"))
         assertEquals(RoResaveConflict.ProbablySaved, classifyRoResaveConflict("退货单当前为 Received，只有已确认或收货中的退货单可以匹配。"))

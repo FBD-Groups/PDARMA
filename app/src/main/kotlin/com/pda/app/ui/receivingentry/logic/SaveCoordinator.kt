@@ -15,8 +15,8 @@ sealed interface SaveStep {
     data class Saved(val returnOrderAttached: Boolean, val ackAlertId: String?) : SaveStep
     /** 包裹客户已是别人：改用它，按它重新查产品 / 状况 / 配件，停在 ③。 */
     data class CustomerConflict(val customer: CustomerRef) : SaveStep
-    /** 「这个包裹刚有人收了货，改客户请到网页端」。 */
-    data object CustomerChangeBlocked : SaveStep
+    /** 「这个包裹刚有人收了货，改客户请到网页端」。dbCustomer：刚读到的包裹客户，ViewModel 退回用它。 */
+    data class CustomerChangeBlocked(val dbCustomer: CustomerRef?) : SaveStep
     data class ConfirmAlerts(val prompts: List<AlertPrompt>) : SaveStep
     data class Failed(val failure: SaveFailure) : SaveStep
     /** 结果不确定，进核对窗口（[UncertainSaveVerifier]）。 */
@@ -40,7 +40,7 @@ data class UncertainSave(
 internal suspend fun submitUnit(repo: ReceivingEntryRepository, ctx: UncertainSave, withReturnOrder: Boolean): SaveResponse {
     val req = buildUnitRequest(ctx.draft, ctx.customerName, ctx.carrier, withReturnOrder && ctx.draft.returnOrderDetailId != null)
     return (repo.matchAndReceive(req).awaitResult() as? NetworkResult.Success)?.data
-        ?: SaveResponse.Rejected(0, "Save failed")
+        ?: SaveResponse.Rejected(0, "Save failed", fromServer = false)
 }
 
 class SaveCoordinator(
@@ -86,7 +86,7 @@ class SaveCoordinator(
                     val t = pkg.trackingNumber?.takeIf { it.isNotBlank() } ?: draft.tracking
                     if (savedOnPackageThisSession ||
                         PackageUnits.presence(repo, warehouseId, t, draft.receivingItemId) != UnitPresence.NoUnits
-                    ) return SaveStep.CustomerChangeBlocked
+                    ) return SaveStep.CustomerChangeBlocked(pkg.customerRef())
                 }
                 (repo.updatePackageCustomer(pkg, target).awaitResult() as? NetworkResult.Error)
                     ?.let { return SaveStep.Error(it.message) }
@@ -141,10 +141,10 @@ class SaveCoordinator(
             return when (val second = submitUnit(repo, stripped, withReturnOrder = false)) {
                 SaveResponse.Created -> SaveStep.Saved(false, ctx.ackAlertId)
                 SaveResponse.Uncertain -> if (allowAutoRetry) handleUncertain(stripped) else SaveStep.Uncertain(stripped)
-                is SaveResponse.Rejected -> SaveStep.Failed(classifySaveFailure(second.code, second.message))
+                is SaveResponse.Rejected -> SaveStep.Failed(classifySaveFailure(second.code, second.message, second.fromServer))
             }
         }
-        return SaveStep.Failed(classifySaveFailure(r.code, r.message))
+        return SaveStep.Failed(classifySaveFailure(r.code, r.message, r.fromServer))
     }
 
     /**

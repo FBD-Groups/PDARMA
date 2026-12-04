@@ -11,6 +11,10 @@ sealed interface SaveFailure {
     data object PackageGone : SaveFailure
     data object ServerError : SaveFailure
     data object SessionExpired : SaveFailure
+    /** 状态码 0：请求没发出去 / 本地异常，没有后端文字。 */
+    data object Network : SaveFailure
+    data object NoPermission : SaveFailure
+    /** 后端错误体里的原文（400 / 409），原样显示（设计 §6.6「其他 400 / 409」）。 */
     data class Other(val message: String) : SaveFailure
 }
 
@@ -35,7 +39,11 @@ fun isDuplicateSerialMessage(message: String): Boolean =
 
 private fun isPackageGone(m: String) = m.startsWith(BackendText.VOIDED) || m.startsWith(BackendText.ITEM_NOT_FOUND)
 
-fun classifySaveFailure(code: Int, message: String): SaveFailure {
+/**
+ * @param fromServer message 是不是后端错误体里的原文。兜底 / 异常文字（可能是英文、异常信息）不给员工看，
+ * 按状态码换成中文提示：0 → 网络，403 → 没权限，其他 → 服务器错误。
+ */
+fun classifySaveFailure(code: Int, message: String, fromServer: Boolean = true): SaveFailure {
     val m = message.trim()
     return when {
         code == 401 -> SaveFailure.SessionExpired
@@ -47,7 +55,10 @@ fun classifySaveFailure(code: Int, message: String): SaveFailure {
         m.startsWith(BackendText.ACCESSORIES) -> SaveFailure.AccessoriesUnconfirmed
         isPackageGone(m) -> SaveFailure.PackageGone
         code == 500 -> SaveFailure.ServerError
-        else -> SaveFailure.Other(m)
+        fromServer && m.isNotEmpty() && (code == 400 || code == 409) -> SaveFailure.Other(m)
+        code == 0 -> SaveFailure.Network
+        code == 403 -> SaveFailure.NoPermission
+        else -> SaveFailure.ServerError
     }
 }
 

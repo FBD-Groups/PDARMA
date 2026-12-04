@@ -77,9 +77,13 @@ class ReceivingEntrySaveAndAlertTest {
         server.enqueue(json(504, ""))
         server.enqueue(json(500, ""))
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        server.enqueue(json(403, ""))
         assertEquals(SaveResponse.Rejected(409, "SN SN1 已在本包裹录入,请去编辑该单元。"), (repo.matchAndReceive(req()).awaitResult() as NetworkResult.Success).data)
         assertEquals(SaveResponse.Uncertain, (repo.matchAndReceive(req()).awaitResult() as NetworkResult.Success).data)
-        assertEquals(SaveResponse.Rejected(500, "Save failed (500)"), (repo.matchAndReceive(req()).awaitResult() as NetworkResult.Success).data)
+        // 没有错误体：兜底文字只给日志用，fromServer = false。
+        assertEquals(SaveResponse.Rejected(500, "Save failed (500)", fromServer = false), (repo.matchAndReceive(req()).awaitResult() as NetworkResult.Success).data)
         assertEquals(SaveResponse.Uncertain, (repo.matchAndReceive(req(ro = null)).awaitResult() as NetworkResult.Success).data)
+        // 403 没有错误体时不能带出 ErrorBodies 的英文兜底「No permission…」当后端原文。
+        assertEquals(SaveResponse.Rejected(403, "Save failed (403)", fromServer = false), (repo.matchAndReceive(req()).awaitResult() as NetworkResult.Success).data)
     }
 }

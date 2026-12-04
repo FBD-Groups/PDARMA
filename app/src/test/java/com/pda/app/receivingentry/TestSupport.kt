@@ -119,8 +119,16 @@ class FakeEntryRepo : ReceivingEntryRepository(throwingProxy(), entryTestJson) {
     val saveResults = ArrayDeque<SaveResponse>()
     val saveRequests = mutableListOf<MatchAndReceiveRequest>()
 
+    /** 不为 null 时，读包裹 / 查单件 / 保存会挂起到它 complete（模拟慢网络，请求在途）。结果在真正返回时才取。 */
+    var packageGate: CompletableDeferred<Unit>? = null
+    var unitsGate: CompletableDeferred<Unit>? = null
+    var saveGate: CompletableDeferred<Unit>? = null
+
+    private fun <T> gated(gate: CompletableDeferred<Unit>?, r: () -> NetworkResult<T>): Flow<NetworkResult<T>> =
+        if (gate == null) result(r()) else flow { emit(NetworkResult.Loading); gate.await(); emit(r()) }
+
     override fun findPackages(warehouseId: Int, tracking: String): Flow<NetworkResult<List<PackageRow>>> { findCalls++; return result(packagesResult) }
-    override fun getPackage(id: Int): Flow<NetworkResult<ReceivingItemDetailDto>> = result(packageDetails.removeFirst())
+    override fun getPackage(id: Int): Flow<NetworkResult<ReceivingItemDetailDto>> = gated(packageGate) { packageDetails.removeFirst() }
     override fun updatePackageCustomer(pkg: ReceivingItemDetailDto, customer: CustomerRef): Flow<NetworkResult<Unit>> { customerUpdates += customer; return result(updateResult) }
     /** 不为 null 时，上传会挂起到它 complete。 */
     var uploadGate: CompletableDeferred<Unit>? = null
@@ -132,9 +140,13 @@ class FakeEntryRepo : ReceivingEntryRepository(throwingProxy(), entryTestJson) {
         emit(unitUploadResult)
     }
     override fun attachPackagePhoto(id: Int, url: String): Flow<NetworkResult<Unit>> { attached += id to url; return result(attachResult) }
-    override fun searchUnits(warehouseId: Int, tracking: String, serial: String?, page: Int): Flow<NetworkResult<UnitPage>> { unitQueries += serial to page; return result(unitPages(serial, page)) }
+    override fun searchUnits(warehouseId: Int, tracking: String, serial: String?, page: Int): Flow<NetworkResult<UnitPage>> {
+        unitQueries += serial to page; return gated(unitsGate) { unitPages(serial, page) }
+    }
     override fun matchAlertFor(tracking: String, serial: String?, rma: String?): Flow<NetworkResult<ReceivingAlertInfo?>> { alertQueries += Triple(tracking, serial, rma); return result(alertFor(serial, rma)) }
-    override fun matchAndReceive(req: MatchAndReceiveRequest): Flow<NetworkResult<SaveResponse>> { saveRequests += req; return result(NetworkResult.Success(saveResults.removeFirst())) }
+    override fun matchAndReceive(req: MatchAndReceiveRequest): Flow<NetworkResult<SaveResponse>> {
+        saveRequests += req; return gated(saveGate) { NetworkResult.Success(saveResults.removeFirst()) }
+    }
 
     var matchResult: NetworkResult<List<ProductCandidate>> = NetworkResult.Success(emptyList())
     /** 每次 product-match 的 [customerId, upc, ean, sku]。 */
@@ -148,6 +160,10 @@ class FakeEntryRepo : ReceivingEntryRepository(throwingProxy(), entryTestJson) {
     var analyzeResult: NetworkResult<ProductAnalysis> = NetworkResult.Error("no ai")
     var analyzeCalls = 0
     var candidatesResult: NetworkResult<List<ReturnOrderCandidate>> = NetworkResult.Success(emptyList())
+    /** 按调用顺序取的结果（调用时就定下，模拟当时的服务器快照）；取完用 [candidatesResult]。 */
+    val candidatesQueue = ArrayDeque<NetworkResult<List<ReturnOrderCandidate>>>()
+    /** 按调用顺序取的闸门；null 或取完 = 立即返回。 */
+    val candidatesGates = ArrayDeque<CompletableDeferred<Unit>?>()
     var candidatesCalls = 0
 
     override fun matchProducts(customerId: Long, upc: String?, ean: String?, sku: String?): Flow<NetworkResult<List<ProductCandidate>>> {
@@ -162,7 +178,9 @@ class FakeEntryRepo : ReceivingEntryRepository(throwingProxy(), entryTestJson) {
     }
     override fun analyzeProduct(base64: String): Flow<NetworkResult<ProductAnalysis>> { analyzeCalls++; return result(analyzeResult) }
     override fun matchCandidates(tracking: String, warehouseId: Int): Flow<NetworkResult<List<ReturnOrderCandidate>>> {
-        candidatesCalls++; return result(candidatesResult)
+        candidatesCalls++
+        val r = candidatesQueue.removeFirstOrNull() ?: candidatesResult
+        return gated(candidatesGates.removeFirstOrNull()) { r }
     }
 }
 

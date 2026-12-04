@@ -63,6 +63,11 @@ fun ProductCaptureScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var askDiscard by remember { mutableStateOf(false) }
+    var askRetakeLabel by remember { mutableStateOf(false) }
+    // 重拍面单会换包裹，这一件的照片跟着丢：有照片时先确认。
+    val retakeLabel: () -> Unit = {
+        if (state.photos.isEmpty()) onRetakeLabel() else askRetakeLabel = true
+    }
     val back: () -> Unit = {
         if (state.photos.isEmpty()) {
             onDiscard()
@@ -135,9 +140,14 @@ fun ProductCaptureScreen(
         }
         if (state.photos.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
+            Text(
+                s.rcv_photoSummary(state.photos.size, state.productPhotos, state.boxPhotos, ReceivingEntryViewModel.MAX_PHOTOS),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
             PhotoStrip(state.photos, onDelete = onDeletePhoto, onRetry = onRetryUpload)
         }
-        StatusPanel(state, onRetakeLabel, onRetryPackage)
+        StatusPanel(state, retakeLabel, onRetryPackage)
         Button(
             onClick = onConfirm,
             enabled = state.photos.isNotEmpty(),
@@ -156,6 +166,20 @@ fun ProductCaptureScreen(
                 }
             },
             dismissButton = { TextButton(onClick = { askDiscard = false }) { Text(s.common_cancel) } }
+        )
+    }
+
+    if (askRetakeLabel) {
+        AlertDialog(
+            onDismissRequest = { askRetakeLabel = false },
+            title = { Text(s.rcv_retakeLabelTitle) },
+            text = { Text(s.rcv_retakeLabelBody) },
+            confirmButton = {
+                TextButton(onClick = { askRetakeLabel = false; onRetakeLabel() }) {
+                    Text(s.rcv_retakeLabel, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { askRetakeLabel = false }) { Text(s.common_cancel) } }
         )
     }
 }

@@ -207,6 +207,15 @@ interface AppStrings {
     fun rcv_newUnitAppeared(time: String): String
     val rcv_unitsQueryFailed: String
     val rcv_probablySaved: String
+    val rcv_uncertainNoReason: String
+    val rcv_backToConfirmLater: String
+    val rcv_errNetwork: String
+    val rcv_errNoPermission: String
+    val rcv_errPackageGoneRelocateFailed: String
+    val rcv_customerLockUnknown: String
+    val rcv_customersLoadFailed: String
+    val rcv_retakeLabelTitle: String
+    val rcv_retakeLabelBody: String
     // ── My Receiving ──────────────────────────────────────────────────────────
     val home_myStats: String
     val home_todayMine: String

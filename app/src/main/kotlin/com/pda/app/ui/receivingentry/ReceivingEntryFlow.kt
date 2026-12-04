@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 fun ReceivingEntryFlow(onExit: () -> Unit, viewModel: ReceivingEntryViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val customers by viewModel.customers.collectAsStateWithLifecycle()
+    val customersLoading by viewModel.customersLoading.collectAsStateWithLifecycle()
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val strings by rememberUpdatedState(LocalAppStrings.current)
@@ -106,9 +107,12 @@ fun ReceivingEntryFlow(onExit: () -> Unit, viewModel: ReceivingEntryViewModel = 
                 PickScreen(
                     state = state,
                     customers = customers,
+                    customersLoading = customersLoading,
                     initialTab = tab,
                     onBack = { nav.popBackStack() },
                     onTab = viewModel::onPickTab,
+                    onRetryCustomers = viewModel::retryCustomers,
+                    onRetryLock = viewModel::retryCustomerLock,
                     onPickCustomer = viewModel::pickCustomer,
                     onPickProduct = viewModel::pickProduct
                 )
@@ -136,7 +140,9 @@ private fun EntryDialogs(state: ReceivingEntryUiState, vm: ReceivingEntryViewMod
             onDismissRequest = {},
             title = { Text(s.rcv_uncertainTitle) },
             text = { Text(s.rcv_unitsQueryFailed) },
-            confirmButton = { Button(onClick = vm::retrySerialCheck) { Text(s.common_retry) } }
+            confirmButton = { Button(onClick = vm::retrySerialCheck) { Text(s.common_retry) } },
+            // 断网时一直重试也查不到：允许先回 ③，之后再存会被后端的 SN 重复检查兜住。
+            dismissButton = { TextButton(onClick = vm::leaveSerialCheck) { Text(s.rcv_backToConfirmLater) } }
         )
         is EntryDialog.NoSerial -> NoSerialDialog(
             dialog = d,

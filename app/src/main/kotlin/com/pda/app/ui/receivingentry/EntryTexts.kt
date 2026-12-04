@@ -22,7 +22,10 @@ fun EntryMessage.text(s: AppStrings): String = when (this) {
     EntryMessage.ErrNoCode -> s.rcv_errNoCode
     EntryMessage.ErrAccessories -> s.rcv_errAccessories
     EntryMessage.PackageGoneSwitched -> s.rcv_errPackageGone
+    EntryMessage.PackageGoneRelocateFailed -> s.rcv_errPackageGoneRelocateFailed
     EntryMessage.ErrServer -> s.rcv_errServer
+    EntryMessage.ErrNetwork -> s.rcv_errNetwork
+    EntryMessage.ErrNoPermission -> s.rcv_errNoPermission
     EntryMessage.NotSavedRetry -> s.rcv_notSavedRetry
     is EntryMessage.DuplicateSerial -> s.rcv_duplicateSerial(serial)
     is EntryMessage.Text -> value

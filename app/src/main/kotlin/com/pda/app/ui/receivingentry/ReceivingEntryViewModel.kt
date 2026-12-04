@@ -44,17 +44,18 @@ import com.pda.app.ui.receivingentry.logic.resolveInitialCustomer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
@@ -93,11 +94,15 @@ class ReceivingEntryViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(ReceivingEntryUiState())
     val uiState: StateFlow<ReceivingEntryUiState> = _uiState.asStateFlow()
 
-    private val _events = MutableSharedFlow<EntryEvent>(extraBufferCapacity = 16)
-    val events: SharedFlow<EntryEvent> = _events.asSharedFlow()
+    /** Channel 而不是 SharedFlow：Activity 重建、没人收集时事件先缓冲着，不会丢。 */
+    private val _events = Channel<EntryEvent>(Channel.BUFFERED)
+    val events: Flow<EntryEvent> = _events.receiveAsFlow()
 
     /** ③a 客户列表。 */
     val customers: StateFlow<List<ActiveCustomer>> = customerDirectory.customers
+    private val _customersLoading = MutableStateFlow(false)
+    /** 客户列表加载中；列表为空又不在加载 = 加载失败，③a 显示「重试」。 */
+    val customersLoading: StateFlow<Boolean> = _customersLoading.asStateFlow()
 
     private val rootJob: Job? get() = viewModelScope.coroutineContext[Job]
     private var packageJob: Job = SupervisorJob(rootJob)
@@ -114,10 +119,19 @@ class ReceivingEntryViewModel @Inject constructor(
     private var pending: UncertainSave? = null
     private var knownUnitIds: Set<String> = emptySet()
 
+    /**
+     * 换包裹、下一件、放弃这一件时 +1。保存 / 核对 / 退货单刷新开始时记下，结果回来时对不上，
+     * 说明它属于已经不在的那一件（或包裹）：只补 acknowledge（已经是服务器上的事），别的都不做。
+     */
+    private var generation = 0L
+    /** 在途的保存 / 核对协程。它没结束之前不能再开一次，重置也不能把 savePhase 改回 Idle。 */
+    private var busyJob: Job? = null
+    private val busy: Boolean get() = busyJob?.isActive == true
+
     init {
         // 进入收货录入时补关上次没关掉的批次（设计 §6.1 第 6 点）；本次还没建批次，不用排除。
         batchCloser.closeAllInBackground()
-        viewModelScope.launch { attempt("customers") { customerDirectory.ensureLoaded() } }
+        loadCustomers()
     }
 
     // ───────────────────────── 协程工具 ─────────────────────────
@@ -147,9 +161,54 @@ class ReceivingEntryViewModel @Inject constructor(
             null
         }
 
-    private fun message(m: EntryMessage) {
-        _events.tryEmit(EntryEvent.Message(m))
+    private fun message(m: EntryMessage) = emit(EntryEvent.Message(m))
+
+    private fun emit(e: EntryEvent) {
+        _events.trySend(e)
     }
+
+    private fun isStale(gen: Long) = gen != generation
+
+    /**
+     * 保存和核对都从这里起：同时只能有一个在途（[busy]），block 拿到起步时的 generation。
+     * LAZY 启动：先记下 [busyJob] 再跑，Main.immediate 下同步跑完也不会记错。
+     * 在途时这一件 / 包裹被换掉（重置保留了忙碌状态），结束时由这里把 savePhase 放回 Idle。
+     */
+    private fun launchBusy(name: String, onError: () -> Unit, block: suspend (gen: Long) -> Unit) {
+        val gen = generation
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                block(gen)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "$name failed: ${e.message}", e)
+                if (isStale(gen)) Log.w(TAG, "$name: stale error dropped") else onError()
+            } finally {
+                if (isStale(gen) && busyJob === coroutineContext[Job]) {
+                    busyJob = null
+                    _uiState.update { it.copy(savePhase = SavePhase.Idle, dialog = null) }
+                }
+            }
+        }
+        busyJob = job
+        job.start()
+    }
+
+    private fun loadCustomers() {
+        if (_customersLoading.value) return
+        _customersLoading.value = true
+        viewModelScope.launch {
+            try {
+                attempt("customers") { customerDirectory.ensureLoaded() }
+            } finally {
+                _customersLoading.value = false
+            }
+        }
+    }
+
+    /** ③a 客户列表加载失败时的「重试」。 */
+    fun retryCustomers() = loadCustomers()
 
     private fun setPhase(p: SavePhase) = _uiState.update { it.copy(savePhase = p) }
 
@@ -230,8 +289,10 @@ class ReceivingEntryViewModel @Inject constructor(
         launchForPackage("package") { resolvePackage(input) }
     }
 
-    private suspend fun resolvePackage(input: LabelInput) {
-        val next = when (val r = attempt("resolvePackage") { resolver.resolve(input) }) {
+    private suspend fun resolvePackage(input: LabelInput) = applyPackage(resolvePackageState(input))
+
+    private suspend fun resolvePackageState(input: LabelInput): PackageState =
+        when (val r = attempt("resolvePackage") { resolver.resolve(input) }) {
             is PackageLookup.Found -> PackageState.Ready(r.pkg, created = false, isOld = r.isOld, labelPhoto = r.photo)
             is PackageLookup.Created -> PackageState.Ready(r.pkg, created = true, isOld = false, labelPhoto = r.photo)
             is PackageLookup.LookupFailed -> PackageState.LookupFailed(r.message)
@@ -239,6 +300,8 @@ class ReceivingEntryViewModel @Inject constructor(
             // 意外异常：不能停在 Looking，给员工一个能点「重试」的状态（重试总是先重新查）。
             null -> PackageState.LookupFailed("")
         }
+
+    private fun applyPackage(next: PackageState) {
         _uiState.update { it.copy(pkg = next) }
         refreshCustomer()
     }
@@ -255,8 +318,8 @@ class ReceivingEntryViewModel @Inject constructor(
         applyCustomer(chosen, operatorChanged = false)
     }
 
-    /** 换客户：产品、状况、配件全部按新客户重查（设计 §4 ③a、§6.5 客户冲突）。 */
-    private fun applyCustomer(chosen: ChosenCustomer, operatorChanged: Boolean) {
+    /** 换客户：产品、状况、配件全部按新客户重查（设计 §4 ③a、§6.5 客户冲突）。null = 清掉客户。 */
+    private fun applyCustomer(chosen: ChosenCustomer?, operatorChanged: Boolean) {
         lastMatchKey = null
         _uiState.update {
             it.copy(
@@ -271,6 +334,7 @@ class ReceivingEntryViewModel @Inject constructor(
                 pick = it.pick.copy(products = emptyList(), productsLoading = false, productsFailed = false)
             )
         }
+        if (chosen == null) return
         loadConditions(chosen.customer.id)
         rematchProduct()
     }
@@ -420,7 +484,13 @@ class ReceivingEntryViewModel @Inject constructor(
         if (tab == PickTab.Product) loadProductOptions()
     }
 
-    /** 设计 §4 ③a「判断方法」：本次已存过 → 禁止；否则逐页查单件，确定没有才允许，查询失败按禁止。 */
+    /** ③a 客户标签「无法确认」时的「重试」。 */
+    fun retryCustomerLock() = checkCustomerLock()
+
+    /**
+     * 设计 §4 ③a「判断方法」：本次已存过 → 禁止；否则逐页查单件，确定没有才允许，查询失败按禁止。
+     * 挂在这一件的 job 上；结果回来时锁还得是 Checking、包裹没换、本包裹还没存过，否则丢弃。
+     */
     private fun checkCustomerLock() {
         val s = _uiState.value
         val row = s.packageRow
@@ -430,11 +500,16 @@ class ReceivingEntryViewModel @Inject constructor(
             row == null -> setLock(CustomerLock.Allowed)
             else -> {
                 setLock(CustomerLock.Checking)
-                launchForPackage("customerLock") {
+                launchForUnit("customerLock") {
                     val p = attempt("presence") {
                         PackageUnits.presence(entryRepo, warehouseId, row.trackingNumber, row.receivingItemId)
                     } ?: UnitPresence.Unknown
-                    setLock(if (p == UnitPresence.NoUnits) CustomerLock.Allowed else CustomerLock.Locked)
+                    val now = _uiState.value
+                    if (now.pick.customerLock != CustomerLock.Checking || now.packageRow?.receivingItemId != row.receivingItemId) {
+                        Log.i(TAG, "customerLock: stale result dropped")
+                        return@launchForUnit
+                    }
+                    setLock(if (p == UnitPresence.NoUnits && now.savedOnPackage == 0) CustomerLock.Allowed else CustomerLock.Locked)
                 }
             }
         }
@@ -476,26 +551,21 @@ class ReceivingEntryViewModel @Inject constructor(
 
     fun save(next: NextAction) {
         val s = _uiState.value
-        if (s.savePhase != SavePhase.Idle || s.dialog != null) return
+        if (busy || s.savePhase != SavePhase.Idle || s.dialog != null) return
         nextAction = next
-        viewModelScope.launch {
-            try {
-                runSave()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "save failed: ${e.message}", e)
-                setPhase(SavePhase.Idle)
-                message(EntryMessage.ErrServer)
-            }
-        }
+        launchBusy("save", onError = {
+            setPhase(SavePhase.Idle)
+            message(EntryMessage.ErrServer)
+        }) { gen -> runSave(gen) }
     }
 
     /** 设计 §6.5 保存顺序：等上传 → 拦截项 → （协调器）客户写回 → 提醒 → 提交。 */
-    private suspend fun runSave() {
+    private suspend fun runSave(gen: Long) {
         if (_uiState.value.photos.any { it.upload is UploadState.Uploading }) {
             setPhase(SavePhase.WaitingUploads)
             _uiState.first { s -> s.photos.none { it.upload is UploadState.Uploading } }
+            // 等上传期间这一件被重置（照片清空也会让上面的等待结束）：别拿新一件的状态去存。
+            if (isStale(gen)) return
         }
         val s = _uiState.value
         val draft = s.toDraft()
@@ -504,11 +574,19 @@ class ReceivingEntryViewModel @Inject constructor(
             return
         }
         setPhase(SavePhase.Checking)
-        val step = coordinator.save(draft, confirmedAlerts.toSet(), s.savedOnPackage > 0) { setPhase(SavePhase.Saving) }
-        handleStep(step, draft)
+        val step = coordinator.save(draft, confirmedAlerts.toSet(), s.savedOnPackage > 0) {
+            if (!isStale(gen)) setPhase(SavePhase.Saving)
+        }
+        handleStep(step, draft, gen)
     }
 
-    private fun handleStep(step: SaveStep, draft: UnitDraft) {
+    private fun handleStep(step: SaveStep, draft: UnitDraft, gen: Long) {
+        if (isStale(gen)) {
+            // 这一件 / 包裹已经换了：结果不能落到现在这一件上。只补 acknowledge（存上时后端已经标了 Received）。
+            (step as? SaveStep.Saved)?.ackAlertId?.let { dockRepo.acknowledgeAlertBestEffort(it) }
+            Log.w(TAG, "stale save result dropped: ${step::class.simpleName}")
+            return
+        }
         when (step) {
             is SaveStep.Saved -> {
                 val line = draft.returnOrderDetailId
@@ -520,8 +598,12 @@ class ReceivingEntryViewModel @Inject constructor(
                 applyCustomer(ChosenCustomer(step.customer, CustomerSource.Package), operatorChanged = false)
                 message(EntryMessage.CustomerConflict(step.customer.name))
             }
-            SaveStep.CustomerChangeBlocked -> {
+            is SaveStep.CustomerChangeBlocked -> {
                 _uiState.update { it.copy(savePhase = SavePhase.Idle, pick = it.pick.copy(customerLock = CustomerLock.Locked)) }
+                // 员工选的客户留着只会每次保存都被拦：退回数据库里的客户（和客户冲突一样），没有就清掉。
+                val db = step.dbCustomer
+                if (db != null) _uiState.update { it.copy(pkg = it.pkg.withCustomer(db)) }
+                applyCustomer(db?.let { ChosenCustomer(it, CustomerSource.Package) }, operatorChanged = false)
                 message(EntryMessage.CustomerChangeBlocked)
             }
             is SaveStep.ConfirmAlerts ->
@@ -556,13 +638,23 @@ class ReceivingEntryViewModel @Inject constructor(
         }
         message(if (returnOrderMissing) EntryMessage.SavedReturnOrderMissing else EntryMessage.Saved)
         val tracking = _uiState.value.packageRow?.trackingNumber
-        if (nextAction == NextAction.NextUnit && tracking != null) {
-            launchForPackage("refreshReturnOrders") {
-                val r = entryRepo.matchCandidates(tracking, warehouseId).awaitResult()
-                if (r is NetworkResult.Success) _uiState.update { it.copy(returnOrders = ReturnOrderState(candidates = r.data)) }
-            }
-        }
+        val refresh = nextAction == NextAction.NextUnit
         finishUnit()
+        if (refresh && tracking != null) refreshReturnOrders(tracking)
+    }
+
+    /** 下一件开始后刷新退货单候选。期间又存了一件或换了件 / 包裹，结果就是旧的：丢掉，免得把后来匹配上的行又标回未用。 */
+    private fun refreshReturnOrders(tracking: String) {
+        val gen = generation
+        val saved = _uiState.value.savedOnPackage
+        launchForPackage("refreshReturnOrders") {
+            val r = entryRepo.matchCandidates(tracking, warehouseId).awaitResult()
+            if (isStale(gen) || _uiState.value.savedOnPackage != saved) {
+                Log.i(TAG, "refreshReturnOrders: stale result dropped")
+                return@launchForPackage
+            }
+            if (r is NetworkResult.Success) _uiState.update { it.copy(returnOrders = ReturnOrderState(candidates = r.data)) }
+        }
     }
 
     private fun finishUnit() {
@@ -571,11 +663,11 @@ class ReceivingEntryViewModel @Inject constructor(
         when (nextAction) {
             NextAction.NextUnit -> {
                 resetUnit()
-                _events.tryEmit(EntryEvent.GoProduct)
+                emit(EntryEvent.GoProduct)
             }
             NextAction.NextPackage -> {
                 resetForNewPackage()
-                _events.tryEmit(EntryEvent.GoLabel)
+                emit(EntryEvent.GoLabel)
             }
         }
     }
@@ -595,7 +687,10 @@ class ReceivingEntryViewModel @Inject constructor(
             }
             SaveFailure.PackageGone -> relocatePackage()
             SaveFailure.ServerError -> message(EntryMessage.ErrServer)
+            SaveFailure.Network -> message(EntryMessage.ErrNetwork)
+            SaveFailure.NoPermission -> message(EntryMessage.ErrNoPermission)
             SaveFailure.SessionExpired -> Unit // AuthInterceptor 已经 expire()，MainActivity 会跳回登录页
+            // Other 只装后端错误体里的 400 / 409 原文（见 classifySaveFailure），可以原样显示。
             is SaveFailure.Other -> message(EntryMessage.Text(f.message))
         }
     }
@@ -603,15 +698,26 @@ class ReceivingEntryViewModel @Inject constructor(
     private fun openPickFor(tab: PickTab, m: EntryMessage) {
         message(m)
         openPick(tab)
-        _events.tryEmit(EntryEvent.OpenPick(tab))
+        emit(EntryEvent.OpenPick(tab))
     }
 
-    /** 包裹已作废 / 不存在：按原 Tracking 重新找或建（不再挂面单照片），本包裹计数清零；员工改过的客户保留（设计 §6.6）。 */
+    /**
+     * 包裹已作废 / 不存在：按原 Tracking 重新找或建（不再挂面单照片），本包裹计数清零；员工改过的客户保留（设计 §6.6）。
+     * 「已换到新包裹」只在真的换上了才提示。期间这一件 / 包裹被换掉，结果丢弃。
+     */
     private fun relocatePackage() {
         val input = lastLabelInput ?: return
+        val gen = generation
         _uiState.update { it.copy(pkg = PackageState.Looking, savedOnPackage = 0, pick = it.pick.copy(customerLock = CustomerLock.Unknown)) }
-        message(EntryMessage.PackageGoneSwitched)
-        launchForPackage("relocate") { resolvePackage(input.copy(labelPhoto = null)) }
+        launchForPackage("relocate") {
+            val next = resolvePackageState(input.copy(labelPhoto = null))
+            if (isStale(gen)) {
+                Log.i(TAG, "relocate: stale result dropped")
+                return@launchForPackage
+            }
+            applyPackage(next)
+            message(if (next is PackageState.Ready) EntryMessage.PackageGoneSwitched else EntryMessage.PackageGoneRelocateFailed)
+        }
     }
 
     /** 提醒弹窗「知道了」：按身份记下，重新走保存（设计 §6.7 规则 3）。 */
@@ -628,36 +734,39 @@ class ReceivingEntryViewModel @Inject constructor(
 
     // ───────────────────────── 结果不确定 ─────────────────────────
 
-    private fun launchVerify(block: suspend () -> Unit) = viewModelScope.launch {
-        try {
-            block()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "verify failed: ${e.message}", e)
-            val p = pending ?: return@launch
+    private fun launchVerify(block: suspend (gen: Long) -> Unit) = launchBusy("verify", onError = {
+        pending?.let { p ->
             showDialog(if (p.draft.serial.isNullOrBlank()) EntryDialog.NoSerial(null, UncertainHint.QueryFailed) else EntryDialog.SerialQueryFailed)
         }
-    }
+    }, block)
 
     private fun showDialog(d: EntryDialog) = _uiState.update { it.copy(savePhase = SavePhase.Verifying, dialog = d) }
 
     private fun startVerification(p: UncertainSave) {
         pending = p
         setPhase(SavePhase.Verifying)
-        launchVerify { if (p.draft.serial.isNullOrBlank()) showNoSerial(p, UncertainHint.None) else checkSerial(p) }
+        launchVerify { gen -> if (p.draft.serial.isNullOrBlank()) showNoSerial(p, UncertainHint.None, gen) else checkSerial(p, gen) }
     }
 
-    private suspend fun checkSerial(p: UncertainSave) {
-        when (val r = verifier.checkSerial(p)) {
+    private suspend fun checkSerial(p: UncertainSave, gen: Long) {
+        val r = verifier.checkSerial(p)
+        if (isStale(gen)) {
+            Log.w(TAG, "stale serial check dropped: ${r::class.simpleName}")
+            return
+        }
+        when (r) {
             is SerialCheck.SameSerialFound -> showDialog(EntryDialog.SerialFound(r.unit))
             SerialCheck.NotFound -> endUncertain(EntryMessage.NotSavedRetry)
             SerialCheck.QueryFailed -> showDialog(EntryDialog.SerialQueryFailed)
         }
     }
 
-    private suspend fun showNoSerial(p: UncertainSave, hint: UncertainHint) {
+    private suspend fun showNoSerial(p: UncertainSave, hint: UncertainHint, gen: Long) {
         val units = verifier.loadUnits(p)
+        if (isStale(gen)) {
+            Log.w(TAG, "stale unit list dropped")
+            return
+        }
         if (units != null) knownUnitIds = units.knownIds
         showDialog(EntryDialog.NoSerial(units, if (units == null) UncertainHint.QueryFailed else hint))
     }
@@ -672,23 +781,37 @@ class ReceivingEntryViewModel @Inject constructor(
     /** 「这个 SN 已经在本包裹里…是刚才那次存上的吗？」是 → 按已保存；不是 → 就是 SN 重复。 */
     fun answerSerialFound(sameUnit: Boolean) {
         val p = pending ?: return
+        if (_uiState.value.dialog !is EntryDialog.SerialFound) return
         if (sameUnit) onSavedAfterUncertain(p) else endUncertain(EntryMessage.DuplicateSerial(p.draft.serial.orEmpty()))
     }
 
     fun retrySerialCheck() {
         val p = pending ?: return
+        if (busy) return
         _uiState.update { it.copy(dialog = null) }
-        launchVerify { checkSerial(p) }
+        launchVerify { gen -> checkSerial(p, gen) }
+    }
+
+    /**
+     * 「SN 查询失败」窗口的「回 ③ 稍后重新保存」：结束不确定、回 ③。只在有 SN 这条路上有：
+     * 如果上次其实存上了，再保存会被后端的 SN 重复检查拦下，不会多存一件。
+     */
+    fun leaveSerialCheck() {
+        if (pending == null || busy || _uiState.value.dialog != EntryDialog.SerialQueryFailed) return
+        endUncertain(null)
     }
 
     fun refreshUncertain() {
         val p = pending ?: return
-        launchVerify { showNoSerial(p, UncertainHint.None) }
+        if (busy) return
+        launchVerify { gen -> showNoSerial(p, UncertainHint.None, gen) }
     }
 
-    /** 「已保存，下一件」。 */
+    /** 「已保存，下一件」。重新保存在途时不能点（结果还没回来）。 */
     fun confirmUncertainSaved() {
-        pending?.let(::onSavedAfterUncertain)
+        val p = pending ?: return
+        if (_uiState.value.savePhase == SavePhase.Saving) return
+        onSavedAfterUncertain(p)
     }
 
     private fun onSavedAfterUncertain(p: UncertainSave) =
@@ -697,12 +820,18 @@ class ReceivingEntryViewModel @Inject constructor(
     /** @param withReturnOrder null = 「重新保存」（按超时那次带没带行）；false = 「不挂退货单保存」。 */
     fun resaveUncertain(withReturnOrder: Boolean?) {
         val p = pending ?: return
-        if (_uiState.value.savePhase == SavePhase.Saving) return
+        if (busy || _uiState.value.savePhase == SavePhase.Saving) return
         val withRo = withReturnOrder ?: p.lastRequestHadReturnOrder
         val shownUnits = (_uiState.value.dialog as? EntryDialog.NoSerial)?.units
         setPhase(SavePhase.Saving)
-        launchVerify {
-            when (val r = verifier.resave(p, knownUnitIds, withRo)) {
+        launchVerify { gen ->
+            val r = verifier.resave(p, knownUnitIds, withRo)
+            if (isStale(gen)) {
+                if (r is ResaveOutcome.Saved) p.ackAlertId?.let { dockRepo.acknowledgeAlertBestEffort(it) }
+                Log.w(TAG, "stale resave result dropped: ${r::class.simpleName}")
+                return@launchVerify
+            }
+            when (r) {
                 is ResaveOutcome.Saved -> {
                     val line = p.draft.returnOrderDetailId
                     onSaved(p.ackAlertId, usedLine = line.takeIf { r.returnOrderAttached }, returnOrderMissing = line != null && !r.returnOrderAttached)
@@ -714,7 +843,7 @@ class ReceivingEntryViewModel @Inject constructor(
                 ResaveOutcome.QueryFailed -> showDialog(EntryDialog.NoSerial(shownUnits, UncertainHint.QueryFailed))
                 is ResaveOutcome.StillUncertain -> {
                     pending = r.pending
-                    showNoSerial(r.pending, UncertainHint.None)
+                    showNoSerial(r.pending, UncertainHint.None, gen)
                 }
                 is ResaveOutcome.ProbablySaved -> {
                     pending = r.pending
@@ -734,12 +863,19 @@ class ReceivingEntryViewModel @Inject constructor(
 
     // ───────────────────────── 重置 / 退出 ─────────────────────────
 
-    /** 下一件：清照片和单件状态，保留包裹、客户、状况选项、退货单。 */
+    /**
+     * 下一件：清照片和单件状态，保留包裹、客户、状况选项、退货单。
+     * 保存 / 核对还在途时 savePhase 保持忙碌（不能马上再存一件），等那个协程结束时由 [launchBusy] 放回 Idle。
+     */
     private fun resetUnit() {
+        generation++
         unitJob.cancel()
         unitJob = SupervisorJob(packageJob)
         lastMatchKey = null
         confirmedAlerts.clear()
+        pending = null
+        knownUnitIds = emptySet()
+        val keepBusy = busy
         val files = _uiState.value.photos.map { it.file }
         _uiState.update {
             it.copy(
@@ -750,7 +886,7 @@ class ReceivingEntryViewModel @Inject constructor(
                 conditionTouched = false,
                 accessoryAnswers = emptyMap(),
                 accessoryError = false,
-                savePhase = SavePhase.Idle,
+                savePhase = if (keepBusy) it.savePhase else SavePhase.Idle,
                 dialog = null,
                 pick = it.pick.copy(customerLock = CustomerLock.Unknown)
             )
@@ -758,8 +894,9 @@ class ReceivingEntryViewModel @Inject constructor(
         files.forEach { it.delete() }
     }
 
-    /** 换包裹：取消所有包裹级查询，状态回到初始（本包裹计数清零）。 */
+    /** 换包裹：取消所有包裹级查询，状态回到初始（本包裹计数清零）。在途保存的忙碌状态同 [resetUnit]。 */
     private fun resetForNewPackage() {
+        generation++
         packageJob.cancel()
         packageJob = SupervisorJob(rootJob)
         unitJob = SupervisorJob(packageJob)
@@ -768,8 +905,9 @@ class ReceivingEntryViewModel @Inject constructor(
         confirmedAlerts.clear()
         pending = null
         knownUnitIds = emptySet()
+        val phase = if (busy) _uiState.value.savePhase else SavePhase.Idle
         val files = _uiState.value.photos.map { it.file }
-        _uiState.value = ReceivingEntryUiState()
+        _uiState.value = ReceivingEntryUiState(savePhase = phase)
         files.forEach { it.delete() }
     }
 

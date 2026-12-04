@@ -25,7 +25,7 @@ sealed interface ResaveOutcome {
     data class StillUncertain(val pending: UncertainSave) : ResaveOutcome
     /** 「退货单那一行已经被匹配，上次很可能已经存上了」：按钮「已保存，下一件」（默认）和「不挂退货单保存」。 */
     data class ProbablySaved(val pending: UncertainSave) : ResaveOutcome
-    /** 说明不了存没存上：显示后端原文，按钮同上但都不设默认。 */
+    /** 说明不了存没存上：显示后端原文（没有原文时为空串），按钮同上但都不设默认。 */
     data class Neutral(val pending: UncertainSave, val message: String) : ResaveOutcome
     /** 确定的错误：不确定结束，按 §6.6 处理。 */
     data class Failed(val failure: SaveFailure) : ResaveOutcome
@@ -75,9 +75,10 @@ class UncertainSaveVerifier(
                     RoResaveConflict.ProbablySaved -> ResaveOutcome.ProbablySaved(next)
                     RoResaveConflict.NotSaved -> ResaveOutcome.Failed(SaveFailure.Other(r.message.trim()))
                     RoResaveConflict.PackageGone -> ResaveOutcome.Failed(SaveFailure.PackageGone)
-                    RoResaveConflict.Neutral -> ResaveOutcome.Neutral(next, r.message.trim())
+                    // 没有后端原文时给空串，界面换成本地化的「说明不了」提示。
+                    RoResaveConflict.Neutral -> ResaveOutcome.Neutral(next, if (r.fromServer) r.message.trim() else "")
                 }
-                else -> ResaveOutcome.Failed(classifySaveFailure(r.code, r.message))
+                else -> ResaveOutcome.Failed(classifySaveFailure(r.code, r.message, r.fromServer))
             }
         }
     }
