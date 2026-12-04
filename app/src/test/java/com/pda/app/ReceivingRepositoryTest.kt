@@ -236,7 +236,7 @@ class ReceivingRepositoryTest {
         val api = FakeReceivingApiService(createItemResp = Response.success(CreateItemResponse(99)))
         val repo = ReceivingRepository(api, testJson)
 
-        val req = CreateItemRequest(receivingBatchId = 42, photoPaths = listOf("/p.jpg"), customerName = "Eco")
+        val req = CreateItemRequest(receivingBatchId = 42, photoPaths = listOf("/p.jpg"), customerName = "Eco", source = "AI")
         val success = repo.createItem(req).toList()[1] as NetworkResult.Success
         assertEquals(99, success.data)
     }

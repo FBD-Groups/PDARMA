@@ -25,7 +25,7 @@ data class CreateItemRequest(
     val condition: String? = null,
     /** 对齐网页 / 后端 PhotoPaths；单张时传 listOf(url)。 */
     val photoPaths: List<String>? = null,
-    val source: String = "AI",
+    val source: String,
     val rawJson: String? = null,
     val needsReview: Boolean? = null
 )
